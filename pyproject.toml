@@ -12,6 +12,7 @@ dependencies = ["mujoco>=3.2,<4", "numpy>=1.26"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "matplotlib>=3.8", "imageio[ffmpeg]>=2.34"]
+robotics = ["robosuite>=1.5,<2"]
 
 [tool.setuptools.packages.find]
 include = ["metis*"]
