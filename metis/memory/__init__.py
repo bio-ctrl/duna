@@ -98,6 +98,30 @@ class PhysicalMemoryStore:
     def history(self, object_id: str, parameter: str) -> tuple[PhysicalEstimateRecord, ...]:
         return tuple(self._records.get((object_id, parameter), []))
 
+    def set_latest_status(
+        self, object_id: str, parameter: str, status: MemoryStatus
+    ) -> PhysicalEstimateRecord:
+        """Update lifecycle status without changing the estimate version or evidence."""
+        key = (object_id, parameter)
+        history = self._records.get(key)
+        if not history:
+            raise KeyError(f"no memory exists for object={object_id!r}, parameter={parameter!r}")
+        latest = history[-1]
+        updated = PhysicalEstimateRecord(
+            object_id=latest.object_id,
+            parameter=latest.parameter,
+            value=latest.value,
+            unit=latest.unit,
+            standard_deviation=latest.standard_deviation,
+            conditions=latest.conditions,
+            evidence_episode_ids=latest.evidence_episode_ids,
+            version=latest.version,
+            status=MemoryStatus(status),
+            created_at_utc=latest.created_at_utc,
+        )
+        history[-1] = updated
+        return updated
+
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload: dict[str, Any] = {
