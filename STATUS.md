@@ -68,7 +68,15 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 
 **Planning tracker:** 3/7 complete (42.9%).  
 **Technical validation:** 0 validated milestones claimed.  
-**Current next action:** execute Experiment 2 in Colab; inspect error distributions and invalid estimates across noise levels before selecting the next robustness experiment. Do not claim real-robot performance.
+**Current next action:** begin the METIS Physical Memory Engine research track: complete the prior-art review, then implement provenance-tracked physical memory and change detection in simulation. Do not claim real-robot performance.
+
+## 5. Proposed next research direction — Physical Memory Engine
+
+A new research specification is recorded in [docs/PHYSICAL_MEMORY_ENGINE.md](docs/PHYSICAL_MEMORY_ENGINE.md). The proposed system maintains versioned, evidence-linked physical records for objects and environments, monitors prediction error for stale or changed physical behaviour, and requests additional evidence when prior estimates may no longer apply.
+
+**Core hypothesis:** provenance-tracked physical memory with change monitoring can reduce repeat-interaction cost while avoiding blind reuse of stale physical estimates. This is a hypothesis, not an established novelty claim or demonstrated capability.
+
+**Target schedule:** 12 weeks, 2026-12-17 through 2027-03-10. The exit criteria are a documented prior-art review, tested memory layer, repeated-session MuJoCo benchmark, change-detection evaluation, fair baseline comparison, and reproducible demo. Full details and decision gates are in the specification.
 
 ## 5. Dated execution ledger
 
@@ -82,7 +90,7 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - No 50 ms result, generalization result, proprietary dataset, customer, investor commitment, or fundraising result is claimed.
 - EGS, Ceres, and Clymene repositories are outside this project and must remain untouched.
 
-## 6. Permanent operating rules for every future update
+## 7. Permanent operating rules for every future update
 
 1. Read this `STATUS.md` from `main` before making project changes.
 2. Update this file whenever the founder shares meaningful progress, logs, screenshots, decisions, experiments, or blockers.
@@ -96,7 +104,7 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 10. Keep all METIS work isolated. Do not modify `bio-ctrl/EGS`, `bio-ctrl/ceres`, or `bio-ctrl/clymene`.
 11. Before legal formation, fundraising, signing contracts, or making securities-related decisions, involve a parent/guardian and qualified professionals.
 
-## 7. Research questions that must be answered
+## 8. Research questions that must be answered
 
 - Which physical properties are observable from vision alone, and which require interaction?
 - What is the minimum safe and informative probe for each property?
@@ -189,3 +197,15 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - The plotting cell emitted a Matplotlib deprecation warning: `boxplot(labels=...)` is renamed to `tick_labels` in Matplotlib 3.9. It did not prevent the saved plot output. Clean this warning in a later notebook maintenance pass.
 - Evidence status: Experiment 2 EXECUTED / OUTPUTS SAVED in the current GitHub notebook. M4 remains PARTIALLY EXECUTED / IN PROGRESS; M5 and later milestones remain not started.
 - Next engineering step: replace the simple position-noise-only test with a controlled dynamics perturbation (first friction/contact), retain repeated trials and failure counts, and compare estimation error without using simulator ground truth as estimator input.
+
+
+### 2026-12-16 — EXPERIMENT 2 VERIFIED; PHYSICAL MEMORY ENGINE SELECTED AS NEXT RESEARCH DIRECTION
+- Re-fetched the latest STATUS.md from main. The latest ledger confirms Experiment 2 was subsequently executed and saved; this supersedes the earlier entry that found empty outputs in the older repository snapshot.
+- Verified recorded Experiment 2 configuration: 240 total trials, four synthetic Gaussian position-noise levels, 30 trials per level per cube, fixed seed 20261216; all trials yielded valid positive fitted accelerations.
+- Recorded high-noise sensitivity: for the 15 kg cube at 5e-5 m position-noise standard deviation, the saved 90th-percentile absolute relative mass error is approximately 14.7771%. This result applies only to the stated idealized simulation and synthetic noise model.
+- Reviewed the existing technical architecture and research hypotheses. Existing work already proposes active probing, uncertainty, prediction, and adaptation; simply renaming those components would not create differentiation.
+- Added docs/PHYSICAL_MEMORY_ENGINE.md defining a proposed research direction: versioned, evidence-provenanced physical memory for objects/environments, prediction-residual change monitoring, stale-model detection, and evidence-driven recovery.
+- Defined the falsifiable H-PME-1 hypothesis: monitored physical memory should reduce repeat-interaction cost at matched estimation error versus cold-start and blind-memory baselines, without unacceptable false-stale or missed-change rates.
+- Set a 12-week target schedule (2026-12-17 to 2027-03-10) for prior-art review, memory implementation, repeated-session MuJoCo benchmark, change detection, baseline comparison, and reproducible demo. These are targets, not guarantees.
+- No new algorithm, implementation, novelty, real-robot performance, 50 ms latency, customer demand, or commercial advantage is claimed by this specification.
+- Next action: complete the prior-art review before implementing the memory engine; if the review shows the proposed gap is already adequately solved, revise the direction rather than claiming novelty.
