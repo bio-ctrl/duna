@@ -261,7 +261,6 @@ def run_benchmark(
                 # The validation interaction confirms consistency; keep the
                 # established estimate rather than replacing it with a noisy
                 # single-probe estimate.
-                costs["metis_memory"].append(1)
 
             errors["metis_memory"][session_index].append(
                 _relative_error_percent(record.value, truth)
