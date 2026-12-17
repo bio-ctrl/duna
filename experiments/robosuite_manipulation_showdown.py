@@ -15,11 +15,16 @@ import argparse
 import json
 import math
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 
 from metis.memory import MemoryStatus, PhysicalMemoryStore
+from metis.benchmarks.manipulation_showdown import (
+    relative_slip_distance,
+    summarize_trials,
+    validate_matched_initial_conditions,
+)
 from metis.recovery.loop import (
     ProbeMeasurement,
     RecoveryEvent,
@@ -37,70 +42,6 @@ BASELINE_LIFT_ACTION_FRACTION = 1.0
 METIS_LIFT_ACTION_FRACTION = 0.25
 LIFT_HEIGHT_M = 0.16
 SLIP_ALERT_DISTANCE_M = 0.012
-
-
-def relative_slip_distance(
-    grasp_relative_position: Iterable[float],
-    object_position: Iterable[float],
-    eef_position: Iterable[float],
-) -> float:
-    """Return object-to-EFF relative drift from the captured grasp transform."""
-    reference = np.asarray(grasp_relative_position, dtype=float)
-    current = np.asarray(object_position, dtype=float) - np.asarray(eef_position, dtype=float)
-    if reference.shape != (3,) or current.shape != (3,):
-        raise ValueError("grasp and pose positions must be three-dimensional")
-    if not np.all(np.isfinite(reference)) or not np.all(np.isfinite(current)):
-        raise ValueError("pose inputs must be finite")
-    return float(np.linalg.norm(current - reference))
-
-
-def validate_matched_initial_conditions(rows: list[dict[str, Any]], atol: float = 1e-8) -> None:
-    """Require Baseline and METIS rows to start at the same pose per robot/seed."""
-    grouped: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
-    for row in rows:
-        key = (str(row["robot"]), int(row["seed"]))
-        grouped.setdefault(key, {})[str(row["method"])] = row
-    for key, pair in grouped.items():
-        if set(pair) != set(METHODS):
-            raise AssertionError(f"missing paired controller result for {key}: {sorted(pair)}")
-        for field in ("initial_cube_position_m", "initial_eef_position_m"):
-            left = np.asarray(pair["Baseline"][field], dtype=float)
-            right = np.asarray(pair["METIS"][field], dtype=float)
-            if left.shape != (3,) or right.shape != (3,) or not np.allclose(left, right, atol=atol, rtol=0):
-                raise AssertionError(f"unmatched {field} for robot/seed {key}")
-
-
-def summarize_trials(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Aggregate measured trial metrics without hiding failed trials."""
-    summary: list[dict[str, Any]] = []
-    for robot in ROBOTS:
-        for method in METHODS:
-            selected = [r for r in rows if r["robot"] == robot and r["method"] == method]
-            if not selected:
-                continue
-            count = len(selected)
-            successful = sum(bool(r["task_success"]) for r in selected)
-
-            def mean(field: str) -> float | None:
-                values = [float(r[field]) for r in selected if r.get(field) is not None]
-                return float(np.mean(values)) if values else None
-
-            summary.append({
-                "robot": robot,
-                "method": method,
-                "trials": count,
-                "successful_trials": successful,
-                "task_success_rate": successful / count,
-                "mean_slip_distance_m": mean("slip_distance_m"),
-                "mean_object_displacement_m": mean("object_displacement_m"),
-                "mean_peak_contact_force_n": mean("peak_contact_force_n"),
-                "mean_recovery_steps": mean("recovery_steps"),
-                "mean_recovery_latency_s": mean("recovery_latency_s"),
-                "mean_total_simulation_steps": mean("total_simulation_steps"),
-                "grasp_acquisition_rate": sum(bool(r["grasp_acquired"]) for r in selected) / count,
-                "perturbation_application_rate": sum(bool(r["perturbation_applied"]) for r in selected) / count,
-            })
-    return summary
 
 
 def _contact_force_peak(env: Any) -> float:

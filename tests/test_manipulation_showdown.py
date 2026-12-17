@@ -1,6 +1,6 @@
 import pytest
 
-from experiments.robosuite_manipulation_showdown import (
+from metis.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
