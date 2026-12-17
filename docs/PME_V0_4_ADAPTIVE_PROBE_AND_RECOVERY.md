@@ -1,8 +1,8 @@
 # PME v0.4 — Adaptive Probe Design, Recovery Loop, and Simulation Evidence
 
 **Status:** Implemented and executed in GitHub Actions.  
-**Latest test suite:** 36 passed in 0.44 seconds.  
-**Verification:** [CI run 49967602283](https://github.com/bio-ctrl/metis.ai/actions/runs/49967602283)  
+**Latest test suite:** 39 passed in 0.58 seconds.  
+**Verification:** [CI run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889)  
 **Benchmark code:** [repeated_session.py](../metis/benchmarks/repeated_session.py)  
 **Recovery code:** [loop.py](../metis/recovery/loop.py)  
 **Raw result summary:** [PME_V0_4_RESULTS.json](../experiments/PME_V0_4_RESULTS.json)
