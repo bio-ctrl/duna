@@ -48,6 +48,43 @@ def flatten_numeric_observation(
     return flattened
 
 
+def gripper_grasp_site_offset(env: Any, eef_position: Any) -> tuple[str, np.ndarray]:
+    """Return the world-frame offset from arm EEF to the gripper grasp site.
+
+    robosuite robots and attached grippers can define distinct EEF and
+    jaw-center sites. Grasp targets should be expressed at the gripper site
+    and converted back to the arm EEF frame using this live simulator pose.
+    """
+    eef = np.asarray(eef_position, dtype=float)
+    if eef.shape != (3,) or not np.all(np.isfinite(eef)):
+        raise ValueError("eef_position must be a finite three-dimensional vector")
+
+    try:
+        model = env.sim.model._model
+        data = env.sim.data._data
+        candidates = [
+            (index, str(model.site(index).name))
+            for index in range(int(model.nsite))
+            if str(model.site(index).name).lower().endswith("grip_site")
+        ]
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise RuntimeError("could not inspect the robosuite gripper grip_site") from exc
+
+    if len(candidates) > 1:
+        right_arm = [item for item in candidates if "right" in item[1].lower()]
+        if len(right_arm) == 1:
+            candidates = right_arm
+    if len(candidates) != 1:
+        names = [name for _, name in candidates]
+        raise RuntimeError(f"expected one gripper grip_site, found {len(candidates)}: {names}")
+
+    site_id, site_name = candidates[0]
+    site_position = np.asarray(data.site_xpos[site_id], dtype=float)
+    if site_position.shape != (3,) or not np.all(np.isfinite(site_position)):
+        raise RuntimeError(f"gripper site {site_name!r} has invalid world position")
+    return site_name, site_position - eef
+
+
 def observation_from_robosuite(
     observation: Mapping[str, Any],
     *,
