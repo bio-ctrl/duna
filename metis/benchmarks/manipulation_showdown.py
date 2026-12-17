@@ -101,3 +101,16 @@ def gripper_friction_proxy(normal_force_n: float, tangential_force_n: float) -> 
         raise ValueError("normal force must be positive and tangential force non-negative")
     return tangential / normal
 
+def eef_target_for_gripper_pad_center(
+    pad_center_target: Iterable[float],
+    eef_to_pad_center_offset: Iterable[float],
+) -> np.ndarray:
+    """Convert a desired finger-pad midpoint into an arm-EEF target."""
+    target = np.asarray(pad_center_target, dtype=float)
+    offset = np.asarray(eef_to_pad_center_offset, dtype=float)
+    if target.shape != (3,) or offset.shape != (3,):
+        raise ValueError("pad-center target and EEF offset must be three-dimensional")
+    if not np.all(np.isfinite(target)) or not np.all(np.isfinite(offset)):
+        raise ValueError("pad-center target and EEF offset must be finite")
+    return target - offset
+
