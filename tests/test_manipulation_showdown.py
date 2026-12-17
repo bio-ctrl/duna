@@ -19,8 +19,8 @@ def _row(robot, method, seed, success=True):
         "object_displacement_m": 0.15,
         "peak_contact_force_n": 4.2,
         "peak_cube_contact_force_n": 3.1,
-        "recovery_steps": 10 if method == "METIS" else 0,
-        "recovery_latency_s": 0.5 if method == "METIS" else 0.0,
+        "recovery_steps": 10 if method == "Duna" else 0,
+        "recovery_latency_s": 0.5 if method == "Duna" else 0.0,
         "total_simulation_steps": 100,
         "initial_cube_position_m": [0.0, 0.0, 0.82],
         "initial_eef_position_m": [0.1, 0.0, 0.95],
@@ -39,13 +39,13 @@ def test_relative_slip_measures_object_to_eef_drift():
 def test_matched_initial_conditions_accept_same_robot_seed_pair():
     validate_matched_initial_conditions([
         _row("Panda", "Baseline", 11),
-        _row("Panda", "METIS", 11),
+        _row("Panda", "Duna", 11),
     ])
 
 
 def test_matched_initial_conditions_reject_mismatched_cube_pose():
     baseline = _row("Panda", "Baseline", 11)
-    metis = _row("Panda", "METIS", 11)
+    metis = _row("Panda", "Duna", 11)
     metis["initial_cube_position_m"] = [0.01, 0.0, 0.82]
     with pytest.raises(AssertionError, match="unmatched initial_cube_position_m"):
         validate_matched_initial_conditions([baseline, metis])
@@ -60,12 +60,12 @@ def test_aggregate_summary_keeps_failed_trials_in_denominator():
     rows = [
         _row("Panda", "Baseline", 11, success=True),
         _row("Panda", "Baseline", 23, success=False),
-        _row("Panda", "METIS", 11, success=True),
-        _row("Panda", "METIS", 23, success=True),
+        _row("Panda", "Duna", 11, success=True),
+        _row("Panda", "Duna", 23, success=True),
     ]
     summary = summarize_trials(rows)
     baseline = next(item for item in summary if item["robot"] == "Panda" and item["method"] == "Baseline")
-    metis = next(item for item in summary if item["robot"] == "Panda" and item["method"] == "METIS")
+    metis = next(item for item in summary if item["robot"] == "Panda" and item["method"] == "Duna")
     assert baseline["trials"] == 2
     assert baseline["successful_trials"] == 1
     assert baseline["task_success_rate"] == pytest.approx(0.5)
@@ -225,3 +225,61 @@ def test_fingerpad_alignment_delta_returns_zero_for_already_aligned_geometry():
     delta = gripper_fingerpad_alignment_delta(env, [0.4, 0.0, 0.0])
     assert np.linalg.norm(delta) == pytest.approx(0.0, abs=1e-7)
 
+
+
+
+def test_higher_contact_friction_utilization_strictly_reduces_lift_fraction():
+    from duna.benchmarks.manipulation_showdown import (
+        utilization_adjusted_lift_fraction,
+    )
+
+    baseline_fraction = utilization_adjusted_lift_fraction(0.20, 0.20)
+    higher_utilization_fraction = utilization_adjusted_lift_fraction(0.20, 0.80)
+
+    assert baseline_fraction == pytest.approx(1.0)
+    assert higher_utilization_fraction == pytest.approx(0.5)
+    assert higher_utilization_fraction < baseline_fraction
+
+
+def test_utilization_scaling_rejects_invalid_or_nonfinite_evidence():
+    from duna.benchmarks.manipulation_showdown import (
+        utilization_adjusted_lift_fraction,
+    )
+
+    with pytest.raises(ValueError, match="pre-intervention"):
+        utilization_adjusted_lift_fraction(0.0, 0.2)
+    with pytest.raises(ValueError, match="updated utilization"):
+        utilization_adjusted_lift_fraction(0.2, float("nan"))
+
+
+
+def test_contact_ratio_change_trigger_is_symmetric_for_increase_and_decrease():
+    from duna.benchmarks.manipulation_showdown import contact_ratio_change_is_spike
+
+    assert contact_ratio_change_is_spike(0.068244, 0.08)
+    assert contact_ratio_change_is_spike(0.500799, 0.08)
+    assert not contact_ratio_change_is_spike(0.08, 0.085)
+
+
+def test_contact_ratio_change_trigger_rejects_invalid_values():
+    from duna.benchmarks.manipulation_showdown import contact_ratio_change_is_spike
+
+    assert contact_ratio_change_is_spike(0.1, 0.0)
+    assert not contact_ratio_change_is_spike(0.0, 0.0)
+    with pytest.raises(ValueError, match="observed contact ratio"):
+        contact_ratio_change_is_spike(0.1, float("nan"))
+
+
+def test_normalized_action_slew_limits_upward_and_downward_changes():
+    from duna.benchmarks.manipulation_showdown import slew_limit_normalized_action
+
+    assert slew_limit_normalized_action(0.0, 0.28) == pytest.approx(0.04)
+    assert slew_limit_normalized_action(0.20, 0.0) == pytest.approx(0.16)
+    assert slew_limit_normalized_action(0.20, 0.22) == pytest.approx(0.22)
+
+
+def test_normalized_action_slew_rejects_nonfinite_values():
+    from duna.benchmarks.manipulation_showdown import slew_limit_normalized_action
+
+    with pytest.raises(ValueError, match="actions must be finite"):
+        slew_limit_normalized_action(0.0, float("nan"))
