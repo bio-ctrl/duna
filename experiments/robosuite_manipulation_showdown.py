@@ -32,6 +32,8 @@ from duna.benchmarks.manipulation_showdown import (
     eef_target_for_gripper_pad_center,
     gripper_friction_proxy,
     utilization_adjusted_lift_fraction,
+    contact_ratio_change_is_spike,
+    slew_limit_normalized_action,
 )
 from duna.recovery.loop import (
     ProbeMeasurement,
@@ -43,7 +45,7 @@ from duna.recovery.loop import (
 ROBOTS = ("Panda",)
 METHODS = ("Baseline", "Duna")
 DEFAULT_SEEDS = (11, 23, 37)
-CALIBRATION_SEEDS = (101, 103, 107)
+CALIBRATION_SEEDS = (211, 223, 227)
 CANDIDATE_FORCE_CAPS_N = (14.0, 12.0, 10.0)
 MASS_MULTIPLIER = 4.0
 NOMINAL_CUBE_MASS_KG = 0.05
@@ -55,7 +57,11 @@ PROBE_DURATION_S = 0.10
 PROBE_STEP_M = 0.0
 FRICTION_AFTER = 0.08
 GRIPPER_FORCE_CAP_N = 14.0
-SLIP_TRIGGER_M = 0.003
+SLIP_TRIGGER_M = 0.001
+PROBE_SLIP_ENVELOPE_M = 0.003
+CONTACT_RATIO_CHANGE_TRIGGER = 0.10
+GRIP_STABILIZATION_DURATION_S = 0.20
+LIFT_ACTION_SLEW_PER_STEP = 0.04
 BASELINE_LIFT_ACTION_FRACTION = 1.0
 MIN_DUNA_LIFT_ACTION_FRACTION = 0.25
 GRIPPER_OPEN_COMMAND = -1.0
@@ -238,6 +244,73 @@ def _gripper_cube_friction_proxy(env: Any, cube_body_id: int) -> float | None:
     return gripper_friction_proxy(normal_total, tangential_total)
 
 
+def _panda_gripper_contact_diagnostics(
+    env: Any,
+    cube_body_id: int,
+    actuator_names: list[str],
+) -> dict[str, Any]:
+    """Capture per-pad MuJoCo contacts and Panda gripper actuator telemetry."""
+    import mujoco
+
+    model = env.sim.model._model
+    data = env.sim.data._data
+    pad_counts = {"finger1": 0, "finger2": 0}
+    pad_normal_forces = {"finger1": 0.0, "finger2": 0.0}
+    pad_tangential_forces = {"finger1": 0.0, "finger2": 0.0}
+    total_normal = 0.0
+    total_tangential = 0.0
+    wrench = np.zeros(6, dtype=float)
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+        body1 = int(model.geom_bodyid[geom1])
+        body2 = int(model.geom_bodyid[geom2])
+        if body1 != cube_body_id and body2 != cube_body_id:
+            continue
+        other_geom_id = geom2 if body1 == cube_body_id else geom1
+        name = str(model.geom(other_geom_id).name).lower()
+        finger = (
+            "finger1" if "finger1_pad" in name
+            else "finger2" if "finger2_pad" in name
+            else None
+        )
+        if finger is None:
+            continue
+        pad_counts[finger] += 1
+        wrench.fill(0.0)
+        mujoco.mj_contactForce(model, data, contact_index, wrench)
+        normal = abs(float(wrench[0]))
+        tangential = float(np.linalg.norm(wrench[1:3]))
+        pad_normal_forces[finger] += normal
+        pad_tangential_forces[finger] += tangential
+        total_normal += normal
+        total_tangential += tangential
+
+    wanted_names = set(actuator_names)
+    actuator_force = np.asarray(data.actuator_force, dtype=float)
+    actuator_ctrl = np.asarray(data.ctrl, dtype=float)
+    actuator_records: dict[str, dict[str, float]] = {}
+    for index in range(int(model.nu)):
+        name = str(model.actuator(index).name)
+        if name in wanted_names:
+            actuator_records[name] = {
+                "actuator_force": float(actuator_force[index]),
+                "actuator_control": float(actuator_ctrl[index]),
+            }
+    return {
+        "fingerpad_contact_count_by_finger": pad_counts,
+        "fingerpad_normal_force_by_finger": pad_normal_forces,
+        "fingerpad_tangential_force_by_finger": pad_tangential_forces,
+        "both_fingerpads_contacting_cube": bool(
+            pad_counts["finger1"] > 0 and pad_counts["finger2"] > 0
+        ),
+        "total_fingerpad_normal_force": float(total_normal),
+        "total_fingerpad_tangential_force": float(total_tangential),
+        "gripper_actuator_telemetry": actuator_records,
+    }
+
+
 def _position_action(
     env: Any,
     observation: dict[str, Any],
@@ -311,7 +384,13 @@ def run_trial(
     peak_cube_contact_force = 0.0
     max_slip = 0.0
     max_slip_after_perturbation = 0.0
+    probe_max_slip_m = 0.0
     post_perturbation_relative: np.ndarray | None = None
+    post_perturbation_timeline: list[dict[str, Any]] = []
+    contact_ratio_spike_detected = False
+    stabilization_success: bool | None = None
+    stabilization_steps = 0
+    lift_aborted_reason: str | None = None
     eef_position_after_close: list[float] | None = None
     gripper_site_name: str | None = None
     gripper_site_offset_at_reset: list[float] | None = None
@@ -498,7 +577,7 @@ def run_trial(
                 atol=1e-6,
             ))
 
-            def update_slip() -> None:
+            def update_slip() -> float:
                 nonlocal max_slip, max_slip_after_perturbation
                 object_now = np.asarray(observation["cube_pos"], dtype=float)
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
@@ -506,6 +585,7 @@ def run_trial(
                     grasp_relative, object_now, eef_now
                 )
                 max_slip = max(max_slip, slip_from_grasp)
+                slip_since_intervention = 0.0
                 if perturbation_applied and post_perturbation_relative is not None:
                     slip_since_intervention = relative_slip_distance(
                         post_perturbation_relative, object_now, eef_now
@@ -513,6 +593,30 @@ def run_trial(
                     max_slip_after_perturbation = max(
                         max_slip_after_perturbation, slip_since_intervention
                     )
+                return float(slip_since_intervention)
+
+
+            def record_recovery_step(stage: str, action: np.ndarray) -> dict[str, Any]:
+                slip_now = update_slip()
+                diagnostics = _panda_gripper_contact_diagnostics(
+                    env,
+                    int(env.cube_body_id),
+                    gripper_force_cap_actuator_names,
+                )
+                row = {
+                    "step": len(post_perturbation_timeline) + 1,
+                    "elapsed_since_intervention_s": (
+                        len(post_perturbation_timeline) + 1
+                    ) / 20.0,
+                    "stage": stage,
+                    "slip_since_intervention_m": slip_now,
+                    "slip_since_intervention_mm": slip_now * 1000.0,
+                    "arm_action_xyz": np.asarray(action[:3], dtype=float).tolist(),
+                    "gripper_command": float(action[6]),
+                    **diagnostics,
+                }
+                post_perturbation_timeline.append(row)
+                return row
 
             _, start_pad_offset = gripper_fingerpad_center_offset(env, observation["robot0_eef_pos"])
             start_pad_center = np.asarray(observation["robot0_eef_pos"], dtype=float) + start_pad_offset
