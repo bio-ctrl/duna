@@ -118,3 +118,43 @@ def test_gripper_frame_offset_uses_the_named_grip_site_world_position():
     assert name == "robot0_right_grip_site"
     assert offset.tolist() == pytest.approx([0.03, 0.0, 0.02])
 
+def test_eef_target_converts_pad_center_target_through_live_geometry_offset():
+    from metis.benchmarks.manipulation_showdown import eef_target_for_gripper_pad_center
+
+    target = eef_target_for_gripper_pad_center(
+        [0.4, -0.1, 0.8],
+        [0.0, 0.0, 0.015],
+    )
+    assert target.tolist() == pytest.approx([0.4, -0.1, 0.785])
+
+
+def test_gripper_pad_center_offset_uses_mean_live_collision_geom_centers():
+    from types import SimpleNamespace
+    import numpy as np
+
+    from metis.adapters.robosuite import gripper_fingerpad_center_offset
+
+    names = [
+        "gripper0_right_finger1_pad_collision",
+        "gripper0_right_finger2_pad_collision",
+    ]
+    model = SimpleNamespace(
+        ngeom=2,
+        geom=lambda index: SimpleNamespace(name=names[index]),
+    )
+    data = SimpleNamespace(
+        geom_xpos=np.asarray([
+            [0.40, -0.03, 0.785],
+            [0.40, 0.03, 0.785],
+        ])
+    )
+    env = SimpleNamespace(
+        sim=SimpleNamespace(
+            model=SimpleNamespace(_model=model),
+            data=SimpleNamespace(_data=data),
+        )
+    )
+    found_names, offset = gripper_fingerpad_center_offset(env, [0.4, 0.0, 0.8])
+    assert found_names == tuple(names)
+    assert offset.tolist() == pytest.approx([0.0, 0.0, -0.015])
+
