@@ -117,12 +117,24 @@ class RobosuiteEnvAdapter:
         )
 
 
-def make_robosuite_lift_env(
+def make_robosuite_manipulation_env(
     *,
+    task: str = "Lift",
     robot: str = "Panda",
     control_timestep_s: float = 0.05,
+    table_friction: tuple[float, float, float] = (1.0, 0.005, 0.0001),
 ) -> RobosuiteEnvAdapter:
-    """Create a headless robosuite Lift simulation using the optional extra."""
+    """Create a headless Lift or Stack manipulation simulation.
+
+    The friction tuple is MuJoCo's sliding / torsional / rolling contact
+    parameters for the table. It does not define independent static and
+    kinetic friction coefficients; stick-slip behaviour arises from the
+    contact solver's friction constraints.
+    """
+    if task not in {"Lift", "Stack"}:
+        raise ValueError("task must be one of: Lift, Stack")
+    if len(table_friction) != 3 or any(value < 0 for value in table_friction):
+        raise ValueError("table_friction must contain three non-negative values")
     try:
         import robosuite
     except ImportError as exc:
@@ -132,10 +144,26 @@ def make_robosuite_lift_env(
         ) from exc
 
     env = robosuite.make(
-        env_name="Lift",
+        env_name=task,
         robots=robot,
         has_renderer=False,
         has_offscreen_renderer=False,
         use_camera_obs=False,
+        table_friction=table_friction,
     )
     return RobosuiteEnvAdapter(env, control_timestep_s=control_timestep_s)
+
+
+def make_robosuite_lift_env(
+    *,
+    robot: str = "Panda",
+    control_timestep_s: float = 0.05,
+    table_friction: tuple[float, float, float] = (1.0, 0.005, 0.0001),
+) -> RobosuiteEnvAdapter:
+    """Backward-compatible Lift factory."""
+    return make_robosuite_manipulation_env(
+        task="Lift",
+        robot=robot,
+        control_timestep_s=control_timestep_s,
+        table_friction=table_friction,
+    )
