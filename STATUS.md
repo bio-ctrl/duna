@@ -68,7 +68,7 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 
 **Planning tracker:** 3/7 complete (42.9%).  
 **Technical validation:** 0 validated milestones claimed.  
-**Current next action:** introduce measurement noise and additional physical effects (starting with friction/contact where appropriate), then quantify estimation error and failure cases. Do not claim real-robot performance.
+**Current next action:** execute Experiment 2 in Colab; inspect error distributions and invalid estimates across noise levels before selecting the next robustness experiment. Do not claim real-robot performance.
 
 ## 5. Dated execution ledger
 
@@ -152,3 +152,13 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - Evidence supports execution of the idealized mass-estimation baseline in the uploaded notebook. It does not establish vision-only inference, robustness to sensor noise/friction/contact, 50 ms end-to-end latency, transfer across robots, or real-world performance. Zero reported error in this controlled setup must not be generalized.
 - M4 remains PARTIALLY EXECUTED / IN PROGRESS; the broader reproducible demonstration and robustness work are not complete. Planning tracker remains 3/7; no milestone is promoted to fully validated.
 - Next action: add controlled measurement noise and then introduce friction/contact or other disturbances; report error across repeated trials and preserve failures as evidence.
+
+
+### 2026-12-16 — METIS EXPERIMENT 2 IMPLEMENTED: NOISY POSITION MEASUREMENTS
+- Added a new experiment section to `notebooks/metis_first_demo.ipynb` on `main` after the executed Experiment 1 cells.
+- Experiment 2 evaluates the same force/acceleration mass-estimation baseline under controlled zero-mean Gaussian noise added to simulated x-position measurements.
+- Configuration: position-noise standard deviations of 0, 1e-6, 1e-5, and 5e-5 metres; 30 trials per noise level and per cube; fixed random seed 20261216; force, timestep, and duration inherit Experiment 1 settings (0.30 N, 0.002 s, 0.25 s).
+- Reports valid-trial counts, median relative mass error, 90th-percentile relative mass error, invalid estimates, and error-distribution plots. Ground-truth mass is read only after each estimate for evaluation.
+- Implementation status: COMMITTED. Execution status: NOT YET VERIFIED in Colab. No robustness result is claimed until the new cells are run and outputs inspected.
+- Limitations: this is a simplified position-noise model, not a calibrated sensor model; force is known; the dynamics remain gravity-free and contact-free; no vision or real hardware is involved.
+- M4 remains PARTIALLY EXECUTED / IN PROGRESS. Next action: run the updated notebook top-to-bottom in Colab and inspect the Experiment 2 summary and plot. Preserve invalid estimates and failures.
