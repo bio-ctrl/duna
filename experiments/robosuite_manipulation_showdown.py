@@ -49,6 +49,7 @@ MASS_MULTIPLIER = 4.0
 NOMINAL_CUBE_MASS_KG = 0.05
 EXPECTED_PERTURBED_MASS_KG = 0.20
 PERTURBATION_CHECKPOINT_M = 0.04
+PERTURBATION_CHECKPOINT_TOLERANCE_M = 0.005
 PROBE_EFFORT_FRACTION = 0.05
 PROBE_DURATION_S = 0.10
 FRICTION_AFTER = 0.08
@@ -491,7 +492,9 @@ def run_trial(
             checkpoint_pad_center = eef_now + checkpoint_pad_offset
             perturbation_checkpoint_height_m = float(checkpoint_pad_center[2] - start_pad_center[2])
             perturbation_checkpoint_reached = bool(
-                perturbation_checkpoint_height_m >= PERTURBATION_CHECKPOINT_M - 0.008
+                abs(
+                    perturbation_checkpoint_height_m - PERTURBATION_CHECKPOINT_M
+                ) <= PERTURBATION_CHECKPOINT_TOLERANCE_M
             )
 
             if not perturbation_checkpoint_reached:
@@ -839,6 +842,7 @@ def run_benchmark(
             "expected_perturbed_cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
             "cube_sliding_friction_after_shift": FRICTION_AFTER,
             "perturbation_checkpoint_height_m": PERTURBATION_CHECKPOINT_M,
+            "perturbation_checkpoint_tolerance_m": PERTURBATION_CHECKPOINT_TOLERANCE_M,
             "panda_per_finger_actuator_force_cap_n": float(force_cap_n),
             "friction_probe_duration_s": PROBE_DURATION_S,
             "slip_trigger_threshold_m": SLIP_TRIGGER_M,
