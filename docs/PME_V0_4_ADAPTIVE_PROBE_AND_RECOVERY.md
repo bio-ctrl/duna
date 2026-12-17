@@ -3,8 +3,8 @@
 **Status:** Implemented and executed in GitHub Actions.  
 **Latest test suite:** 39 passed in 0.58 seconds.  
 **Verification:** [CI run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889)  
-**Benchmark code:** [repeated_session.py](../metis/benchmarks/repeated_session.py)  
-**Recovery code:** [loop.py](../metis/recovery/loop.py)  
+**Benchmark code:** [repeated_session.py](../duna/benchmarks/repeated_session.py)  
+**Recovery code:** [loop.py](../duna/recovery/loop.py)  
 **Raw result summary:** [PME_V0_4_RESULTS.json](../experiments/PME_V0_4_RESULTS.json)
 
 ## 1. High-noise bottleneck: exact algorithmic correction
@@ -153,7 +153,7 @@ Not demonstrated:
 - 50 ms end-to-end runtime;
 - control safety certification or prevention of all drops/crush events.
 
-Next simulation gate: add a controlled contact-rich task that perturbs object/table friction and payload properties during a run, measure slip onset and recovery outcome, and compare baseline versus METIS using identical initial states and safety limits. Only after that passes should the team plan a supervised physical-arm evaluation with lab staff and a robot-specific safety case.
+Next simulation gate: add a controlled contact-rich task that perturbs object/table friction and payload properties during a run, measure slip onset and recovery outcome, and compare baseline versus Duna Robotics using identical initial states and safety limits. Only after that passes should the team plan a supervised physical-arm evaluation with lab staff and a robot-specific safety case.
 
 ### End-to-end simulation orchestration
 
