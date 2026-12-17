@@ -237,3 +237,12 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - No third-party dependency has been installed, no external code has been imported, and no new simulation or test has been executed in this entry.
 - Next engineering priority: implement the METIS-owned episode/memory interfaces and tests independently of simulator choice; then add robosuite as an optional backend only when the core PME test is stable.
 - EGS, Ceres, and Clymene remain untouched.
+
+
+### 2026-12-16 — FIRST METIS-OWNED PHYSICAL MEMORY IMPLEMENTATION COMMITTED
+- Added `metis/memory/__init__.py`: standard-library-only, append-only versioned physical estimate store; JSON persistence with atomic file replacement; evidence episode IDs; operating-condition metadata; explicit memory statuses; and a transparent sigma-threshold residual change monitor.
+- Added `tests/test_memory.py` covering save/reload, version history, provenance retention, missing-file behavior, evidence validation, and basic residual-monitor outcomes.
+- Added `docs/OPEN_SOURCE_ACCELERATION_PLAN.md` to document selected upstream projects, integration order, license review gates, and the distinction between RoboMemArena's general robotic-memory benchmark and METIS's narrower physical-property-memory hypothesis.
+- Verified by fetching the committed source files back from GitHub main. **The new tests have been written but have not yet been executed.** No passing test result is claimed.
+- No third-party source code or datasets were copied into METIS. robosuite / ManiSkill / LeRobot remain optional future integrations; RoboMemArena is prior-art reference only until its repository and dataset licensing are confirmed. Menagerie model licenses must be checked individually.
+- Next action: execute the new tests in Colab or a local Python environment, fix any failures, then build a repeated-session simulation harness that compares cold-start, blind-memory, and METIS memory at matched error.
