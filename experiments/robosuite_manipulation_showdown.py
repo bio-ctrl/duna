@@ -29,7 +29,6 @@ from duna.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
-    eef_target_for_gripper_site,
     eef_target_for_gripper_pad_center,
     gripper_friction_proxy,
 )
