@@ -85,6 +85,52 @@ def gripper_grasp_site_offset(env: Any, eef_position: Any) -> tuple[str, np.ndar
     return site_name, site_position - eef
 
 
+def gripper_fingerpad_center_offset(
+    env: Any,
+    eef_position: Any,
+) -> tuple[tuple[str, ...], np.ndarray]:
+    """Return the live world-frame offset from arm EEF to finger-pad midpoint.
+
+    The gripper grip_site is an actuation reference, not necessarily the
+    center of the collision surfaces that contact an object. This helper
+    measures the current world positions of finger-pad collision geoms and
+    uses their midpoint as the grasp target reference.
+    """
+    eef = np.asarray(eef_position, dtype=float)
+    if eef.shape != (3,) or not np.all(np.isfinite(eef)):
+        raise ValueError("eef_position must be a finite three-dimensional vector")
+
+    try:
+        model = env.sim.model._model
+        data = env.sim.data._data
+        candidates = [
+            (index, str(model.geom(index).name))
+            for index in range(int(model.ngeom))
+            if (
+                "finger" in str(model.geom(index).name).lower()
+                and "pad" in str(model.geom(index).name).lower()
+                and "collision" in str(model.geom(index).name).lower()
+            )
+        ]
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise RuntimeError("could not inspect robosuite finger-pad collision geoms") from exc
+
+    if len(candidates) < 2:
+        raise RuntimeError(
+            f"expected at least two finger-pad collision geoms, found {len(candidates)}"
+        )
+
+    names = tuple(name for _, name in candidates)
+    positions = np.asarray(
+        [data.geom_xpos[index] for index, _ in candidates],
+        dtype=float,
+    )
+    if positions.ndim != 2 or positions.shape[1] != 3 or not np.all(np.isfinite(positions)):
+        raise RuntimeError("finger-pad collision geometry has invalid world positions")
+    midpoint = np.mean(positions, axis=0)
+    return names, midpoint - eef
+
+
 def observation_from_robosuite(
     observation: Mapping[str, Any],
     *,
