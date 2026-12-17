@@ -1,0 +1,86 @@
+{
+  "benchmark": "METIS repeated-session physical-memory baseline",
+  "seed": 20261217,
+  "trials": 30,
+  "session_truth_masses_kg": {
+    "A_initial": 15.0,
+    "B_unchanged": 15.0,
+    "C_changed": 22.5,
+    "D_unchanged_after_update": 22.5
+  },
+  "configuration": {
+    "simulator": "MuJoCo 3.17.0",
+    "model": "one free rigid body; 1D constant force; gravity=0; contacts disabled",
+    "force_n": 0.3,
+    "timestep_s": 0.002,
+    "probe_duration_s": 0.25,
+    "position_noise_std_m": 1e-05,
+    "cold_start_probes_per_session": 3,
+    "initial_memory_probes": 3,
+    "validation_probes_per_reuse_session": 1,
+    "change_threshold_sigma": 3.0,
+    "changed_mass_fraction": 0.5
+  },
+  "change_monitor": {
+    "false_stale_rate": 0.016666666666666666,
+    "false_stale_count": 1,
+    "unchanged_session_opportunities": 60,
+    "change_detection_recall": 1.0,
+    "detected_changes": 30,
+    "changed_session_opportunities": 30,
+    "median_validation_shift_percent": 2.6641883446439185,
+    "median_normalized_residual": 1.1371423833853225
+  },
+  "baselines": {
+    "cold_start": {
+      "mean_probe_interactions_per_four_sessions": 12.0,
+      "median_abs_relative_error_percent_by_session": {
+        "A_initial": 0.7087484080450146,
+        "B_unchanged": 0.7176879111411042,
+        "C_changed": 0.5805559384024326,
+        "D_unchanged_after_update": 0.8504015483037759
+      },
+      "mean_abs_relative_error_percent_all_sessions": 0.9467553595885961,
+      "sessions_with_error_at_or_below_5_percent": 120,
+      "total_session_observations": 120
+    },
+    "blind_memory": {
+      "mean_probe_interactions_per_four_sessions": 3.0,
+      "median_abs_relative_error_percent_by_session": {
+        "A_initial": 0.6491811020622567,
+        "B_unchanged": 0.6491811020622567,
+        "C_changed": 33.480838398800145,
+        "D_unchanged_after_update": 33.480838398800145
+      },
+      "mean_abs_relative_error_percent_all_sessions": 17.18030313433142,
+      "sessions_with_error_at_or_below_5_percent": 60,
+      "total_session_observations": 120
+    },
+    "metis_memory": {
+      "mean_probe_interactions_per_four_sessions": 8.066666666666666,
+      "median_abs_relative_error_percent_by_session": {
+        "A_initial": 0.7631949717016202,
+        "B_unchanged": 0.7466221319476556,
+        "C_changed": 0.9842948299564114,
+        "D_unchanged_after_update": 0.9842948299564114
+      },
+      "mean_abs_relative_error_percent_all_sessions": 1.0846649987370915,
+      "sessions_with_error_at_or_below_5_percent": 120,
+      "total_session_observations": 120
+    }
+  },
+  "interpretation_limits": [
+    "Simulation only; no physical robot, camera, tactile sensor, or sim-to-real transfer.",
+    "Gravity-free and contact-free single-body dynamics.",
+    "Known applied force; mass is the only changing physical parameter.",
+    "The residual monitor uses across-probe dispersion as a provisional uncertainty proxy; calibration and threshold selection remain open research tasks.",
+    "Interaction counts are simulated probe episodes, not robot cycles, wall-clock latency, or monetary savings.",
+    "The benchmark tests a narrow repeated-session hypothesis and does not establish novelty."
+  ],
+  "source": {
+    "repository": "bio-ctrl/metis.ai",
+    "commit": "ed8f36cfaa3e16068bf90f5382b64384e13c8ac7",
+    "workflow_run_id": 49962509700,
+    "workflow_url": "https://github.com/bio-ctrl/metis.ai/actions/runs/49962509700"
+  }
+}
