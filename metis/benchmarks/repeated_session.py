@@ -1,8 +1,10 @@
-"""Repeated-session MuJoCo benchmark for METIS physical memory.
+"""Adaptive repeated-session MuJoCo benchmark for METIS physical memory.
 
-This is a controlled one-dimensional, gravity-free, contact-free simulation.
-It tests mass-memory reuse and a simple residual gate; it is not a robot-arm,
-vision, friction, or sim-to-real experiment.
+The experiment is intentionally limited to a single free body with known
+constant force, zero gravity, and contacts disabled. The adaptive design
+selects an observation window from a calibrated simulation noise level and a
+declared upper mass envelope; it does not use simulator ground truth to choose
+the observation duration.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ class ProbeResult:
     mass_std_kg: float
     acceleration_m_s2: float
     samples: int
+    duration_s: float
 
 
 def simulate_mass_probe(
@@ -35,7 +38,7 @@ def simulate_mass_probe(
     timestep_s: float = 0.002,
     duration_s: float = 0.25,
 ) -> ProbeResult:
-    """Apply a known constant force to a free MuJoCo body and infer its mass."""
+    """Apply known constant force to a free MuJoCo body and infer its mass."""
     if mass_kg <= 0 or force_n <= 0 or timestep_s <= 0 or duration_s <= 0:
         raise ValueError("mass, force, timestep, and duration must be positive")
     if position_noise_std_m < 0:
@@ -83,18 +86,74 @@ def simulate_mass_probe(
     if rank != 3 or not np.isfinite(acceleration) or acceleration <= 0:
         raise RuntimeError("invalid acceleration estimate; probe is not identifiable")
 
-    # Propagate the known injected Gaussian position-noise variance through
-    # the quadratic least-squares fit and m=F/a. In hardware this noise model
-    # would need calibration rather than being read from simulator settings.
     coefficient_covariance = (position_noise_std_m**2) * np.linalg.inv(design.T @ design)
     acceleration_std = 2.0 * float(np.sqrt(max(coefficient_covariance[0, 0], 0.0)))
-    mass_estimate = float(force_n / acceleration)
-    mass_std = abs(force_n / (acceleration**2)) * acceleration_std
+    estimate = float(force_n / acceleration)
+    estimate_std = abs(force_n / (acceleration**2)) * acceleration_std
     return ProbeResult(
-        estimated_mass_kg=mass_estimate,
-        mass_std_kg=float(mass_std),
+        estimated_mass_kg=estimate,
+        mass_std_kg=float(estimate_std),
         acceleration_m_s2=acceleration,
         samples=len(times),
+        duration_s=float(duration_s),
+    )
+
+
+def predicted_relative_mass_std(
+    *,
+    mass_kg: float,
+    position_noise_std_m: float,
+    force_n: float = 0.30,
+    timestep_s: float = 0.002,
+    duration_s: float,
+) -> float:
+    """Predict relative mass standard deviation from the OLS noise model."""
+    if mass_kg <= 0 or force_n <= 0 or timestep_s <= 0 or duration_s <= 0:
+        raise ValueError("mass, force, timestep, and duration must be positive")
+    if position_noise_std_m < 0:
+        raise ValueError("position_noise_std_m must be non-negative")
+    steps = int(round(duration_s / timestep_s))
+    times = np.arange(steps + 1, dtype=float) * timestep_s
+    centered = times - times.mean()
+    design = np.column_stack([centered**2, centered, np.ones_like(centered)])
+    covariance = (position_noise_std_m**2) * np.linalg.inv(design.T @ design)
+    acceleration_std = 2.0 * float(np.sqrt(max(covariance[0, 0], 0.0)))
+    nominal_acceleration = force_n / mass_kg
+    return float(acceleration_std / nominal_acceleration)
+
+
+def select_probe_duration(
+    *,
+    calibrated_position_noise_std_m: float,
+    mass_upper_bound_kg: float,
+    target_relative_uncertainty: float = 0.05,
+    candidate_durations_s: tuple[float, ...] = (0.25, 0.5, 0.75, 1.0),
+    force_n: float = 0.30,
+    timestep_s: float = 0.002,
+) -> float:
+    """Choose the shortest observation window meeting the uncertainty target.
+
+    The mass upper bound is a declared operating-envelope parameter, not
+    simulator ground truth. The noise standard deviation must come from a
+    calibrated observation model. Failure to meet the target raises explicitly.
+    """
+    if not 0 < target_relative_uncertainty < 1:
+        raise ValueError("target_relative_uncertainty must be between zero and one")
+    if not candidate_durations_s:
+        raise ValueError("at least one candidate duration is required")
+    for duration in sorted(candidate_durations_s):
+        relative_std = predicted_relative_mass_std(
+            mass_kg=mass_upper_bound_kg,
+            position_noise_std_m=calibrated_position_noise_std_m,
+            force_n=force_n,
+            timestep_s=timestep_s,
+            duration_s=duration,
+        )
+        if relative_std <= target_relative_uncertainty:
+            return float(duration)
+    raise ValueError(
+        "no candidate probe duration meets the declared uncertainty target; "
+        "retain INSUFFICIENT_EVIDENCE and revise the experiment envelope"
     )
 
 
@@ -104,26 +163,43 @@ def _probe_mean(
     seed: int,
     count: int,
     noise_std_m: float,
+    duration_s: float = 0.25,
 ) -> list[ProbeResult]:
     return [
         simulate_mass_probe(
             true_mass_kg,
             seed=seed + offset,
             position_noise_std_m=noise_std_m,
+            duration_s=duration_s,
         )
         for offset in range(count)
     ]
 
 
 def _combine_probe_estimates(probes: list[ProbeResult]) -> tuple[float, float]:
-    """Return the mean estimate and propagated standard error of that mean."""
+    """Combine independent estimates by inverse-variance weighting."""
     if not probes:
         raise ValueError("at least one probe is required")
-    estimate = mean(probe.estimated_mass_kg for probe in probes)
-    standard_error = float(
-        np.sqrt(sum(probe.mass_std_kg**2 for probe in probes)) / len(probes)
+    variances = np.array([max(probe.mass_std_kg**2, 1e-24) for probe in probes])
+    weights = 1.0 / variances
+    estimates = np.array([probe.estimated_mass_kg for probe in probes])
+    combined = float(np.sum(weights * estimates) / np.sum(weights))
+    combined_std = float(np.sqrt(1.0 / np.sum(weights)))
+    return combined, combined_std
+
+
+def _combine_prior_and_probe(
+    prior_value: float,
+    prior_std: float,
+    probe: ProbeResult,
+) -> tuple[float, float]:
+    prior_var = max(prior_std**2, 1e-24)
+    probe_var = max(probe.mass_std_kg**2, 1e-24)
+    prior_weight, probe_weight = 1.0 / prior_var, 1.0 / probe_var
+    value = (prior_weight * prior_value + probe_weight * probe.estimated_mass_kg) / (
+        prior_weight + probe_weight
     )
-    return float(estimate), standard_error
+    return float(value), float(np.sqrt(1.0 / (prior_weight + probe_weight)))
 
 
 def _relative_error_percent(estimate: float, truth: float) -> float:
@@ -136,272 +212,233 @@ def run_benchmark(
     seed: int = 20261217,
     noise_std_m: float = 1e-5,
     change_threshold_sigma: float = 3.0,
+    mass_upper_bound_kg: float = 25.0,
+    target_relative_uncertainty: float = 0.05,
 ) -> dict:
-    """Compare cold-start, blind-memory, and validated memory over four sessions."""
+    """Compare cold-start, blind memory, and adaptive PME over four sessions."""
     if trials < 1:
         raise ValueError("trials must be at least 1")
     if change_threshold_sigma <= 0:
         raise ValueError("change_threshold_sigma must be positive")
 
-    initial_mass = 15.0
-    changed_mass = 22.5  # Deliberate +50% change at the same object identity.
-    session_truths = [initial_mass, initial_mass, changed_mass, changed_mass]
-    session_names = ["A_initial", "B_unchanged", "C_changed", "D_unchanged_after_update"]
+    initial_mass, changed_mass = 15.0, 22.5
+    truths = [initial_mass, initial_mass, changed_mass, changed_mass]
+    names = ["A_initial", "B_unchanged", "C_changed", "D_unchanged_after_update"]
     monitor = ResidualChangeMonitor(threshold_sigma=change_threshold_sigma)
+    adaptive_duration = select_probe_duration(
+        calibrated_position_noise_std_m=noise_std_m,
+        mass_upper_bound_kg=mass_upper_bound_kg,
+        target_relative_uncertainty=target_relative_uncertainty,
+    )
 
-    errors = {
-        "cold_start": [[] for _ in session_truths],
-        "blind_memory": [[] for _ in session_truths],
-        "metis_memory": [[] for _ in session_truths],
-    }
-    costs = {name: [] for name in errors}
-    false_stale = 0
-    unchanged_opportunities = 0
-    detected_changes = 0
-    changed_opportunities = 0
-    detection_residuals: list[float] = []
-    normalized_residuals: list[float] = []
-    insufficient_evidence_count = 0
-    validation_probe_counts = {name: [] for name in session_names[1:]}
-    max_validation_probes = 5
-    target_relative_uncertainty = 0.05
+    errors = {key: [[] for _ in truths] for key in ("cold_start", "blind_memory", "metis_memory")}
+    probe_episodes = {key: [] for key in errors}
+    probe_seconds = {key: [] for key in errors}
+    stale_events = unchanged_checks = detected_changes = changed_checks = 0
+    validation_residuals: list[float] = []
 
     for trial in range(trials):
         trial_seed = seed + trial * 100_000
 
-        # Baseline 1: estimate from scratch in every session, using 3 probes.
-        cold_trial_cost = 0
-        for session_index, truth in enumerate(session_truths):
-            probe_results = _probe_mean(
+        # Baseline A: three short independent experiments every session.
+        cold_errors = []
+        for session_index, truth in enumerate(truths):
+            probes = _probe_mean(
                 truth,
                 seed=trial_seed + session_index * 1_000,
                 count=3,
                 noise_std_m=noise_std_m,
+                duration_s=0.25,
             )
-            estimate = mean(p.estimated_mass_kg for p in probe_results)
-            errors["cold_start"][session_index].append(
-                _relative_error_percent(estimate, truth)
-            )
-            cold_trial_cost += 3
-        costs["cold_start"].append(cold_trial_cost)
+            estimate, _ = _combine_probe_estimates(probes)
+            errors["cold_start"][session_index].append(_relative_error_percent(estimate, truth))
+            cold_errors.extend(probes)
+        probe_episodes["cold_start"].append(12)
+        probe_seconds["cold_start"].append(sum(probe.duration_s for probe in cold_errors))
 
-        # Baseline 2: retain the first estimate forever and never validate it.
-        initial_probes = _probe_mean(
+        # METIS starts with one experiment designed for the calibrated noise
+        # and declared operating envelope. Blind memory shares this same seed
+        # estimate but never validates it.
+        memory_path = Path(f"/tmp/metis-pme-v04-{trial_seed}.json")
+        store = PhysicalMemoryStore(memory_path)
+        initial_probe = simulate_mass_probe(
             initial_mass,
             seed=trial_seed + 20_000,
-            count=3,
-            noise_std_m=noise_std_m,
+            position_noise_std_m=noise_std_m,
+            duration_s=adaptive_duration,
         )
-        blind_estimate = mean(p.estimated_mass_kg for p in initial_probes)
-        costs["blind_memory"].append(3)
-        for session_index, truth in enumerate(session_truths):
-            errors["blind_memory"][session_index].append(
-                _relative_error_percent(blind_estimate, truth)
-            )
-
-        # METIS: initialize memory; validate with one probe on later sessions.
-        memory_path = Path(f"/tmp/metis-memory-benchmark-{trial_seed}.json")
-        store = PhysicalMemoryStore(memory_path)
-        initial_results = _probe_mean(
-            initial_mass,
-            seed=trial_seed + 30_000,
-            count=3,
-            noise_std_m=noise_std_m,
-        )
-        metis_estimate, metis_standard_error = _combine_probe_estimates(initial_results)
-        record = store.add_estimate(
+        store.add_estimate(
             object_id="object-001",
             parameter="mass",
-            value=metis_estimate,
+            value=initial_probe.estimated_mass_kg,
             unit="kg",
-            standard_deviation=metis_standard_error,
-            conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
-            evidence_episode_ids=[f"{trial_seed}-A-{i}" for i in range(3)],
+            standard_deviation=initial_probe.mass_std_kg,
+            conditions={
+                "simulator": f"MuJoCo {mujoco.__version__}",
+                "gravity": "zero",
+                "contact": "disabled",
+                "probe_duration_s": adaptive_duration,
+                "position_noise_std_m": noise_std_m,
+            },
+            evidence_episode_ids=[f"{trial_seed}-A-0"],
             status=MemoryStatus.CURRENT,
         )
         store.save()
         store = PhysicalMemoryStore.load(memory_path)
         record = store.latest("object-001", "mass")
-        assert record is not None
-        metis_trial_cost = 3
-        errors["metis_memory"][0].append(
-            _relative_error_percent(metis_estimate, initial_mass)
-        )
+        if record is None:
+            raise RuntimeError("initial METIS physical memory did not persist")
 
-        for session_index in range(1, len(session_truths)):
-            # Reload persisted memory at each session boundary.
+        errors["metis_memory"][0].append(
+            _relative_error_percent(record.value, initial_mass)
+        )
+        probe_episodes["metis_memory"].append(1)
+        probe_seconds["metis_memory"].append(adaptive_duration)
+
+        # Blind-memory baseline never checks whether the old estimate is stale.
+        for session_index, truth in enumerate(truths):
+            errors["blind_memory"][session_index].append(
+                _relative_error_percent(record.value, truth)
+            )
+        probe_episodes["blind_memory"].append(1)
+        probe_seconds["blind_memory"].append(adaptive_duration)
+
+        metis_probe_count = 1
+        metis_probe_time = adaptive_duration
+
+        for session_index in range(1, len(truths)):
             store = PhysicalMemoryStore.load(memory_path)
             record = store.latest("object-001", "mass")
             if record is None:
                 raise RuntimeError("persisted METIS memory unexpectedly missing")
-            truth = session_truths[session_index]
-
-            # Validation is sequential. High observation uncertainty triggers
-            # more probes rather than a premature CURRENT classification.
-            validation_probes: list[ProbeResult] = []
-            assessment = None
-            validation_estimate = record.value
-            validation_standard_error = record.standard_deviation
-            confirmed_current = False
-
-            for validation_index in range(max_validation_probes):
-                probe = simulate_mass_probe(
-                    truth,
-                    seed=trial_seed + 30_000 + session_index * 1_000 + validation_index,
-                    position_noise_std_m=noise_std_m,
-                )
-                validation_probes.append(probe)
-                validation_estimate, validation_standard_error = _combine_probe_estimates(
-                    validation_probes
-                )
-                assessment = monitor.assess(
-                    predicted_value=record.value,
-                    observed_value=validation_estimate,
-                    predicted_std=record.standard_deviation,
-                    observation_std=validation_standard_error,
-                )
-                if assessment.stale:
-                    break
-                relative_validation_uncertainty = validation_standard_error / max(
-                    abs(validation_estimate), 1e-12
-                )
-                if relative_validation_uncertainty <= target_relative_uncertainty:
-                    confirmed_current = True
-                    break
-
-            if assessment is None:
-                raise RuntimeError("validation did not produce an assessment")
-
-            relative_shift = abs(validation_estimate - record.value) / max(
-                abs(record.value), 1e-12
+            validation = simulate_mass_probe(
+                truths[session_index],
+                seed=trial_seed + 30_000 + session_index * 1_000,
+                position_noise_std_m=noise_std_m,
+                duration_s=adaptive_duration,
             )
-            changed = assessment.stale
-            normalized_residuals.append(assessment.normalized_residual)
-            detection_residuals.append(relative_shift * 100.0)
-            validation_probe_counts[session_names[session_index]].append(
-                len(validation_probes)
+            assessment = monitor.assess(
+                predicted_value=record.value,
+                observed_value=validation.estimated_mass_kg,
+                predicted_std=record.standard_deviation,
+                observation_std=validation.mass_std_kg,
             )
+            validation_residuals.append(assessment.normalized_residual)
 
             if session_index in (1, 3):
-                unchanged_opportunities += 1
-                false_stale += int(changed)
+                unchanged_checks += 1
+                stale_events += int(assessment.stale)
             else:
-                changed_opportunities += 1
-                detected_changes += int(changed)
+                changed_checks += 1
+                detected_changes += int(assessment.stale)
 
-            if changed:
+            if assessment.stale:
                 store.set_latest_status("object-001", "mass", MemoryStatus.STALE)
-                # Keep validation evidence and gather enough observations for
-                # a three-probe refreshed estimate.
-                extra_count = max(0, 3 - len(validation_probes))
-                if extra_count:
-                    extra = _probe_mean(
-                        truth,
-                        seed=trial_seed + 40_000 + session_index * 1_000,
-                        count=extra_count,
-                        noise_std_m=noise_std_m,
-                    )
-                    validation_probes.extend(extra)
-                metis_estimate, metis_standard_error = _combine_probe_estimates(
-                    validation_probes
-                )
-                record = store.add_estimate(
-                    object_id="object-001",
-                    parameter="mass",
-                    value=metis_estimate,
-                    unit="kg",
-                    standard_deviation=metis_standard_error,
-                    conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
-                    evidence_episode_ids=[
-                        f"{trial_seed}-{session_index}-{i}"
-                        for i in range(len(validation_probes))
-                    ],
-                    status=MemoryStatus.CURRENT,
-                )
-                store.save()
-                metis_trial_cost += len(validation_probes)
-            elif confirmed_current:
-                store.set_latest_status("object-001", "mass", MemoryStatus.CURRENT)
-                store.save()
-                metis_trial_cost += len(validation_probes)
+                # The validation experiment is the low-energy re-identification
+                # evidence; do not discard it and repeat an identical short probe.
+                updated_value = validation.estimated_mass_kg
+                updated_std = validation.mass_std_kg
+                evidence_ids = (f"{trial_seed}-{session_index}-validation",)
             else:
-                # Do not silently reuse a model when five probes still cannot
-                # establish adequate precision or detect a change.
-                store.set_latest_status(
-                    "object-001", "mass", MemoryStatus.INSUFFICIENT_EVIDENCE
+                updated_value, updated_std = _combine_prior_and_probe(
+                    record.value, record.standard_deviation, validation
                 )
-                store.save()
-                insufficient_evidence_count += 1
-                metis_trial_cost += len(validation_probes)
+                evidence_ids = record.evidence_episode_ids + (
+                    f"{trial_seed}-{session_index}-validation",
+                )
 
-            errors["metis_memory"][session_index].append(
-                _relative_error_percent(record.value, truth)
+            relative_uncertainty = updated_std / max(abs(updated_value), 1e-12)
+            updated_status = (
+                MemoryStatus.CURRENT
+                if relative_uncertainty <= target_relative_uncertainty
+                else MemoryStatus.INSUFFICIENT_EVIDENCE
             )
-        costs["metis_memory"].append(metis_trial_cost)
+            store.add_estimate(
+                object_id="object-001",
+                parameter="mass",
+                value=updated_value,
+                unit="kg",
+                standard_deviation=updated_std,
+                conditions={
+                    "simulator": f"MuJoCo {mujoco.__version__}",
+                    "gravity": "zero",
+                    "contact": "disabled",
+                    "probe_duration_s": adaptive_duration,
+                    "position_noise_std_m": noise_std_m,
+                },
+                evidence_episode_ids=evidence_ids,
+                status=updated_status,
+            )
+            store.save()
+            record = store.latest("object-001", "mass")
+            if record is None:
+                raise RuntimeError("updated METIS physical memory did not persist")
+            errors["metis_memory"][session_index].append(
+                _relative_error_percent(record.value, truths[session_index])
+            )
+            metis_probe_count += 1
+            metis_probe_time += adaptive_duration
+
+        probe_episodes["metis_memory"].append(metis_probe_count)
+        probe_seconds["metis_memory"].append(metis_probe_time)
         try:
             memory_path.unlink()
         except FileNotFoundError:
             pass
 
-    summary = {}
+    summaries = {}
     for baseline, session_errors in errors.items():
-        flattened = [value for group in session_errors for value in group]
-        summary[baseline] = {
-            "mean_probe_interactions_per_four_sessions": float(mean(costs[baseline])),
-            "median_abs_relative_error_percent_by_session": {
-                session_names[index]: float(median(values))
+        flat = [value for group in session_errors for value in group]
+        summaries[baseline] = {
+            "mean_probe_episodes_per_four_sessions": float(mean(probe_episodes[baseline])),
+            "mean_probe_seconds_per_four_sessions": float(mean(probe_seconds[baseline])),
+            "mean_absolute_relative_error_percent": float(mean(flat)),
+            "median_absolute_relative_error_percent_by_session": {
+                names[index]: float(median(values))
                 for index, values in enumerate(session_errors)
             },
-            "mean_abs_relative_error_percent_all_sessions": float(mean(flattened)),
-            "sessions_with_error_at_or_below_5_percent": int(
-                sum(value <= 5.0 for value in flattened)
+            "session_observations_with_error_at_or_below_5_percent": int(
+                sum(value <= 5.0 for value in flat)
             ),
-            "total_session_observations": len(flattened),
+            "total_session_observations": len(flat),
         }
 
     return {
-        "benchmark": "METIS repeated-session physical-memory baseline v0.3",
+        "benchmark": "METIS PME v0.4 adaptive repeated-session benchmark",
         "seed": seed,
         "trials": trials,
-        "session_truth_masses_kg": dict(zip(session_names, session_truths)),
+        "session_truth_masses_kg": dict(zip(names, truths)),
         "configuration": {
             "simulator": f"MuJoCo {mujoco.__version__}",
-            "model": "one free rigid body; 1D constant force; gravity=0; contacts disabled",
+            "model": "one free rigid body; one-dimensional constant force; gravity=0; contacts disabled",
             "force_n": 0.30,
             "timestep_s": 0.002,
-            "probe_duration_s": 0.25,
+            "cold_start_probe_duration_s": 0.25,
+            "adaptive_probe_duration_s": adaptive_duration,
             "position_noise_std_m": noise_std_m,
-            "cold_start_probes_per_session": 3,
-            "initial_memory_probes": 3,
-            "validation_probes_per_reuse_session": 1,
+            "mass_upper_bound_kg": mass_upper_bound_kg,
+            "target_relative_uncertainty": target_relative_uncertainty,
             "change_threshold_sigma": change_threshold_sigma,
-            "max_validation_probes_per_reuse_session": max_validation_probes,
-            "target_relative_validation_uncertainty": target_relative_uncertainty,
-            "uncertainty_method": "propagated known injected Gaussian position-noise variance through quadratic OLS covariance and m=F/a",
-            "changed_mass_fraction": 0.50,
+            "uncertainty_method": "OLS coefficient covariance from calibrated Gaussian position-noise model, propagated through m=F/a",
         },
         "change_monitor": {
-            "false_stale_rate": false_stale / max(unchanged_opportunities, 1),
-            "false_stale_count": false_stale,
-            "unchanged_session_opportunities": unchanged_opportunities,
-            "change_detection_recall": detected_changes / max(changed_opportunities, 1),
+            "false_stale_events": stale_events,
+            "unchanged_session_checks": unchanged_checks,
+            "false_stale_rate": stale_events / max(unchanged_checks, 1),
             "detected_changes": detected_changes,
-            "changed_session_opportunities": changed_opportunities,
-            "median_validation_shift_percent": float(median(detection_residuals)),
-            "median_normalized_residual": float(median(normalized_residuals)),
-            "insufficient_evidence_sessions": insufficient_evidence_count,
-            "mean_validation_probes_by_session": {
-                name: float(mean(values)) for name, values in validation_probe_counts.items()
-            },
+            "changed_session_checks": changed_checks,
+            "change_detection_recall": detected_changes / max(changed_checks, 1),
+            "median_normalized_residual": float(median(validation_residuals)),
         },
-        "baselines": summary,
+        "baselines": summaries,
         "interpretation_limits": [
-            "Simulation only; no physical robot, camera, tactile sensor, or sim-to-real transfer.",
+            "Simulation only; no physical arm, gripper, camera, tactile sensor, or sim-to-real transfer.",
             "Gravity-free and contact-free single-body dynamics.",
-            "Known applied force; mass is the only changing physical parameter.",
-            "The residual monitor uses the known injected Gaussian position-noise level for uncertainty propagation; real sensors would require independent noise calibration.",
-            "Interaction counts are simulated probe episodes, not robot cycles, wall-clock latency, or monetary savings.",
-            "The benchmark tests a narrow repeated-session hypothesis and does not establish novelty.",
+            "Known applied force and calibrated injected Gaussian noise; mass is the only changed physical property.",
+            "Probe duration is longer at higher noise. Both simulated probe episodes and total probe seconds are reported; episode counts alone do not imply time savings.",
+            "The mass upper bound is a declared experiment envelope, not simulator ground truth.",
+            "Thirty trials per noise level do not establish production false-positive or false-negative rates.",
+            "No friction, stiction, multi-contact, or hardware latency result is established.",
         ],
     }
 
@@ -411,9 +448,8 @@ def main() -> None:
     parser.add_argument("--trials", type=int, default=30)
     parser.add_argument("--seed", type=int, default=20261217)
     parser.add_argument("--noise-std-m", type=float, default=1e-5)
-    parser.add_argument("--output", type=Path, default=Path("artifacts/repeated_session.json"))
+    parser.add_argument("--output", type=Path, default=Path("artifacts/pme_v04_results.json"))
     args = parser.parse_args()
-
     results = run_benchmark(
         trials=args.trials,
         seed=args.seed,
