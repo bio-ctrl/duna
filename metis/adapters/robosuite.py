@@ -193,12 +193,37 @@ def gripper_fingerpad_alignment_delta(
     right_position = np.asarray(data.geom_xpos[right[0]], dtype=float)
     midpoint = 0.5 * (left_position + right_position)
     opening = right_position - left_position
-    extension = midpoint - eef
+
+    # Use the long local axis of each pad collision box for finger extension.
+    # The Robotiq85 pad collision box is longest along local Z; using the EEF
+    # to midpoint vector alone can become collinear with the opening axis.
+    left_size = np.asarray(model.geom_size[left[0]], dtype=float)
+    right_size = np.asarray(model.geom_size[right[0]], dtype=float)
+    left_rotation = np.asarray(data.geom_xmat[left[0]], dtype=float).reshape(3, 3)
+    right_rotation = np.asarray(data.geom_xmat[right[0]], dtype=float).reshape(3, 3)
+    left_long_axis = int(np.argmax(left_size))
+    right_long_axis = int(np.argmax(right_size))
+    if left_long_axis != right_long_axis:
+        raise RuntimeError("left and right finger-pad long axes do not match")
+    extension_left = left_rotation[:, left_long_axis]
+    extension_right = right_rotation[:, right_long_axis]
+    if float(np.dot(extension_left, extension_right)) < 0.0:
+        extension_right = -extension_right
+    extension = extension_left + extension_right
+    extension_norm = float(np.linalg.norm(extension))
+    if extension_norm <= 1e-8:
+        raise RuntimeError("finger-pad geometry does not define a stable extension axis")
+    extension = extension / extension_norm
+
+    # Resolve the sign using the measured pad midpoint relative to the EEF.
+    midpoint_from_eef = midpoint - eef
+    if float(np.linalg.norm(midpoint_from_eef)) > 1e-8:
+        if float(np.dot(extension, midpoint_from_eef)) < 0.0:
+            extension = -extension
 
     opening_norm = float(np.linalg.norm(opening))
-    extension_norm = float(np.linalg.norm(extension))
-    if opening_norm <= 1e-8 or extension_norm <= 1e-8:
-        raise RuntimeError("finger-pad geometry does not define a stable orientation frame")
+    if opening_norm <= 1e-8:
+        raise RuntimeError("finger-pad geometry does not define a stable opening axis")
     opening = opening / opening_norm
     extension = extension - float(np.dot(extension, opening)) * opening
     extension_norm = float(np.linalg.norm(extension))
