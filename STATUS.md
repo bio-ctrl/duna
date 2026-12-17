@@ -226,3 +226,14 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - January 15 is a readiness review target, not a promise of financing. No funding, investor interest, valuation, customer demand, or commercial traction is claimed.
 - Legal formation, securities, solicitation, contracts, and financial commitments require parent/guardian involvement and qualified professional advice because the founder is under 18.
 - Next action: start the prior-art and competitor gap review on December 17, then implement the smallest testable memory engine. Daily progress must produce a committed artifact, measured result, or explicit blocker.
+
+
+### 2026-12-16 — OPEN-SOURCE ACCELERATION REVIEW
+- Inspected the METIS main-branch tree and confirmed the current scaffold: MuJoCo model/notebook, Python package modules, tests, experiment docs and the PME specification.
+- Identified existing repositories to accelerate implementation rather than recreate infrastructure: robosuite (MIT; optional MuJoCo manipulation backend), MuJoCo Menagerie (robot MJCF models with per-model licenses), ManiSkill (Apache-2.0; later high-throughput simulation), LeRobot (Apache-2.0; later robot/data tooling), and Gymnasium (MIT; optional common environment API).
+- Identified RoboMemArena as direct prior art in robotic-memory benchmarking, describing 26 manipulation tasks. This invalidates any broad claim that robotic memory itself is novel. METIS must test the narrower hypothesis of versioned physical-property estimates with evidence provenance, uncertainty, change monitoring, and reduced repeat-interaction cost.
+- The inspected RoboMemArena repository tree did not expose a repository-root LICENSE. No RoboMemArena code, task files, assets, or datasets have been copied. Reuse is blocked pending explicit license and dataset-terms review.
+- Added `docs/OPEN_SOURCE_ACCELERATION_PLAN.md` with the repository matrix, license gates, integration sequence, benchmark distinctions, engineering tickets and stop conditions.
+- No third-party dependency has been installed, no external code has been imported, and no new simulation or test has been executed in this entry.
+- Next engineering priority: implement the METIS-owned episode/memory interfaces and tests independently of simulator choice; then add robosuite as an optional backend only when the core PME test is stable.
+- EGS, Ceres, and Clymene remain untouched.
