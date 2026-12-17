@@ -238,6 +238,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     friction_before: float | None = None
     friction_after: float | None = None
     friction_perturbation_applied = False
+    friction_proxy_before: float | None = None
     friction_proxy_at_event: float | None = None
     friction_estimate_after: float | None = None
     perturbation_applied = False
@@ -275,13 +276,13 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             pad_alignment_delta_initial_rad = alignment_start.copy().tolist()
             if float(np.linalg.norm(alignment_start)) > 1e-4:
                 held_pad_center = initial_eef + initial_pad_offset
-                for _ in range(8):
+                for _ in range(40):
                     eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
                     remaining = gripper_fingerpad_alignment_delta(env, eef_now)
                     remaining_norm = float(np.linalg.norm(remaining))
-                    if remaining_norm <= 0.015:
+                    if remaining_norm <= 0.04:
                         break
-                    piece = remaining * min(1.0, 0.40 / remaining_norm)
+                    piece = remaining * min(1.0, 0.08 / remaining_norm)
                     orientation_command = piece / 0.5
                     step(_position_action(
                         env,
@@ -343,6 +344,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             # trajectory; METIS changes it only after valid residual evidence.
             lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
             body_id = int(env.cube_body_id)
+            friction_proxy_before = _gripper_cube_friction_proxy(env, body_id)
             mass_before = float(env.sim.model.body_mass[body_id])
             inertia_before = np.asarray(env.sim.model.body_inertia[body_id], dtype=float).copy()
             mass_after = mass_before * MASS_MULTIPLIER
@@ -390,20 +392,27 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
 
             friction_proxy_at_event = _gripper_cube_friction_proxy(env, body_id)
 
-            if method == "METIS":
+            if method == "METIS" and friction_proxy_before is None:
+                recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
+                memory_status_after = MemoryStatus.STALE.value
+                failure_reason = (
+                    "METIS recovery failed closed: no pre-intervention finger-pad "
+                    "contact-wrench ratio was available to initialize comparable memory"
+                )
+            elif method == "METIS":
                 memory_path = Path(".metis_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
                 memory.add_estimate(
                     object_id=object_id,
-                    parameter="effective_gripper_friction",
-                    value=max(float(friction_before), 1e-6),
+                    parameter="contact_friction_utilization",
+                    value=max(float(friction_proxy_before), 1e-6),
                     unit="dimensionless",
-                    standard_deviation=max(float(friction_before) * 0.05, 0.01),
+                    standard_deviation=max(float(friction_proxy_before) * 0.05, 0.01),
                     conditions={
                         "robot": robot,
                         "simulator": "robosuite",
-                        "prior_source": "pre-intervention MuJoCo cube geom",
+                        "prior_source": "pre-intervention finger-pad/cube contact-wrench ratio",
                     },
                     evidence_episode_ids=[f"seed-{seed}-pre-perturbation"],
                     status=MemoryStatus.CURRENT,
@@ -419,14 +428,14 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 )
                 event = RecoveryEvent(
                     object_id=object_id,
-                    parameter="effective_gripper_friction",
-                    predicted_value=max(float(friction_before), 1e-6),
+                    parameter="contact_friction_utilization",
+                    predicted_value=max(float(friction_proxy_before), 1e-6),
                     observed_value=(
                         float(friction_proxy_at_event)
                         if friction_proxy_at_event is not None
-                        else max(float(friction_before), 1e-6)
+                        else max(float(friction_proxy_before), 1e-6)
                     ),
-                    predicted_std=max(float(friction_before) * 0.05, 0.01),
+                    predicted_std=max(float(friction_proxy_before) * 0.05, 0.01),
                     observation_std=(
                         max(abs(float(friction_proxy_at_event)) * 0.15, 0.01)
                         if friction_proxy_at_event is not None else 0.05
@@ -482,15 +491,15 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
 
                 recovery_decision = loop.recover(event, contact_residual_probe)
                 recovery_state = recovery_decision.state.value
-                memory_record = memory.latest(object_id, "effective_gripper_friction")
+                memory_record = memory.latest(object_id, "contact_friction_utilization")
                 memory_status_after = memory_record.status.value if memory_record else "MISSING"
                 friction_estimate_after = memory_record.value if memory_record else None
                 recovery_latency_s = recovery_steps / 20.0
                 if recovery_decision.state is RecoveryState.READY_FOR_REPLAN:
-                    if friction_estimate_after is None or friction_before is None:
-                        failure_reason = "METIS recovery did not provide an updated contact-friction estimate"
+                    if friction_estimate_after is None or friction_proxy_before is None:
+                        failure_reason = "METIS recovery did not provide an updated contact-friction-utilization estimate"
                     else:
-                        ratio = max(friction_estimate_after, 1e-6) / max(friction_before, 1e-6)
+                        ratio = max(friction_estimate_after, 1e-6) / max(friction_proxy_before, 1e-6)
                         lift_action_fraction = float(np.clip(
                             np.sqrt(ratio),
                             MIN_METIS_LIFT_ACTION_FRACTION,
@@ -498,7 +507,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                         ))
                 elif recovery_decision.state is RecoveryState.READY:
                     memory_status_after = MemoryStatus.CURRENT.value
-                    friction_estimate_after = float(friction_before)
+                    friction_estimate_after = float(friction_proxy_before)
                 else:
                     failure_reason = (
                         "METIS contact-residual recovery did not establish CURRENT memory: "
@@ -562,8 +571,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             "friction_before": friction_before,
             "friction_after": friction_after,
             "friction_perturbation_applied": friction_perturbation_applied,
-            "contact_friction_proxy_at_event": friction_proxy_at_event,
-            "contact_friction_proxy_estimate_after": friction_estimate_after,
+            "contact_friction_utilization_before": friction_proxy_before,
+            "contact_friction_utilization_at_event": friction_proxy_at_event,
+            "contact_friction_utilization_estimate_after": friction_estimate_after,
             "probe_measurement_source": (
                 "MuJoCo finger-pad/cube contact-wrench ratio proxy"
                 if method == "METIS" and recovery_probe_calls else "NOT_USED"
@@ -677,8 +687,8 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             "The mass change is an explicit MuJoCo model intervention applied only after the simulator grasp predicate succeeds.",
             "The payload and cube sliding-friction changes are explicit MuJoCo model interventions applied only after the simulator grasp predicate succeeds.",
             "Cartesian grasp, probe, and lift targets use the live midpoint of the finger-pad collision geoms; the gripper grip_site is retained as a separate actuation-reference diagnostic.",
-            "UR5e receives a bounded pre-grasp orientation alignment computed from the live left/right pad opening axis and EEF-to-pad extension vector. The same correction is applied to Baseline and METIS and its residual is logged.",
-            "The METIS re-probe estimates a tangential/normal finger-pad contact-wrench ratio from simulated action/contact residuals. This is a friction-utilization proxy during contact, not a calibrated material coefficient or physical force/torque sensor measurement.",
+            "UR5e receives a bounded pre-grasp orientation alignment computed from live finger-pad geometry. The same correction is applied to Baseline and METIS, with up to 40 small OSC increments and its residual logged; this correction remains under evaluation.",
+            "The METIS prior and re-probe estimate the same tangential/normal finger-pad contact-wrench utilization ratio, measured before and after the intervention. This is not the cube's material friction coefficient, nor a calibrated physical force/torque sensor measurement.",
             "METIS's downstream action scaling is a slower simulated Cartesian trajectory based on the contact proxy; it is not a verified safety controller or physical grasp-force adaptation.",
             "Contact forces are MuJoCo contact-pair forces, not calibrated physical force/torque sensor measurements.",
             "Slip is estimated from object-to-end-effector relative-pose drift; it is not tactile slip classification.",
