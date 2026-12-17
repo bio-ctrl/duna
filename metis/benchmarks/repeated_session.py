@@ -292,9 +292,6 @@ def run_benchmark(
         errors["metis_memory"][0].append(
             _relative_error_percent(record.value, initial_mass)
         )
-        probe_episodes["metis_memory"].append(1)
-        probe_seconds["metis_memory"].append(adaptive_duration)
-
         # Blind-memory baseline never checks whether the old estimate is stale.
         for session_index, truth in enumerate(truths):
             errors["blind_memory"][session_index].append(
