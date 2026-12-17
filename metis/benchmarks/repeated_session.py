@@ -1,0 +1,336 @@
+"""Repeated-session MuJoCo benchmark for METIS physical memory.
+
+This is a controlled one-dimensional, gravity-free, contact-free simulation.
+It tests mass-memory reuse and a simple residual gate; it is not a robot-arm,
+vision, friction, or sim-to-real experiment.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+from statistics import mean, median
+
+import mujoco
+import numpy as np
+
+from metis.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    estimated_mass_kg: float
+    acceleration_m_s2: float
+    samples: int
+
+
+def simulate_mass_probe(
+    mass_kg: float,
+    *,
+    seed: int,
+    position_noise_std_m: float = 1e-5,
+    force_n: float = 0.30,
+    timestep_s: float = 0.002,
+    duration_s: float = 0.25,
+) -> ProbeResult:
+    """Apply a known constant force to a free MuJoCo body and infer its mass."""
+    if mass_kg <= 0 or force_n <= 0 or timestep_s <= 0 or duration_s <= 0:
+        raise ValueError("mass, force, timestep, and duration must be positive")
+    if position_noise_std_m < 0:
+        raise ValueError("position_noise_std_m must be non-negative")
+
+    xml = f"""
+    <mujoco model="metis_mass_probe">
+      <option timestep="{timestep_s}" gravity="0 0 0" integrator="RK4"/>
+      <worldbody>
+        <body name="object" pos="0 0 0">
+          <freejoint name="object_free"/>
+          <geom name="object_geom" type="box" size="0.05 0.05 0.05"
+                mass="{mass_kg}" contype="0" conaffinity="0"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "object")
+    if body_id < 0:
+        raise RuntimeError("MuJoCo failed to create the probe body")
+
+    step_count = int(round(duration_s / timestep_s))
+    times = np.arange(step_count + 1, dtype=float) * timestep_s
+    positions = np.empty(step_count + 1, dtype=float)
+    positions[0] = data.xpos[body_id, 0]
+
+    applied_wrench = np.array([force_n, 0.0, 0.0, 0.0, 0.0, 0.0])
+    for index in range(1, step_count + 1):
+        data.xfrc_applied[body_id, :] = applied_wrench
+        mujoco.mj_step(model, data)
+        positions[index] = data.xpos[body_id, 0]
+
+    rng = np.random.default_rng(seed)
+    measured_positions = positions + rng.normal(
+        0.0, position_noise_std_m, size=positions.shape
+    )
+    centered_time = times - times.mean()
+    quadratic = np.polyfit(centered_time, measured_positions, deg=2)
+    acceleration = float(2.0 * quadratic[0])
+    if not np.isfinite(acceleration) or acceleration <= 0:
+        raise RuntimeError("invalid acceleration estimate; probe is not identifiable")
+    return ProbeResult(
+        estimated_mass_kg=float(force_n / acceleration),
+        acceleration_m_s2=acceleration,
+        samples=len(times),
+    )
+
+
+def _probe_mean(
+    true_mass_kg: float,
+    *,
+    seed: int,
+    count: int,
+    noise_std_m: float,
+) -> list[ProbeResult]:
+    return [
+        simulate_mass_probe(
+            true_mass_kg,
+            seed=seed + offset,
+            position_noise_std_m=noise_std_m,
+        )
+        for offset in range(count)
+    ]
+
+
+def _relative_error_percent(estimate: float, truth: float) -> float:
+    return abs(estimate - truth) / truth * 100.0
+
+
+def run_benchmark(
+    *,
+    trials: int = 30,
+    seed: int = 20261217,
+    noise_std_m: float = 1e-5,
+    change_threshold_fraction: float = 0.25,
+) -> dict:
+    """Compare cold-start, blind-memory, and validated memory over four sessions."""
+    if trials < 1:
+        raise ValueError("trials must be at least 1")
+    if not 0 < change_threshold_fraction < 1:
+        raise ValueError("change threshold must be between zero and one")
+
+    initial_mass = 15.0
+    changed_mass = 22.5  # Deliberate +50% change at the same object identity.
+    session_truths = [initial_mass, initial_mass, changed_mass, changed_mass]
+    session_names = ["A_initial", "B_unchanged", "C_changed", "D_unchanged_after_update"]
+    monitor = ResidualChangeMonitor(threshold_sigma=3.0)
+
+    errors = {
+        "cold_start": [[] for _ in session_truths],
+        "blind_memory": [[] for _ in session_truths],
+        "metis_memory": [[] for _ in session_truths],
+    }
+    costs = {name: [] for name in errors}
+    false_stale = 0
+    unchanged_opportunities = 0
+    detected_changes = 0
+    changed_opportunities = 0
+    detection_residuals: list[float] = []
+
+    for trial in range(trials):
+        trial_seed = seed + trial * 100_000
+
+        # Baseline 1: estimate from scratch in every session, using 3 probes.
+        for session_index, truth in enumerate(session_truths):
+            probe_results = _probe_mean(
+                truth,
+                seed=trial_seed + session_index * 1_000,
+                count=3,
+                noise_std_m=noise_std_m,
+            )
+            estimate = mean(p.estimated_mass_kg for p in probe_results)
+            errors["cold_start"][session_index].append(
+                _relative_error_percent(estimate, truth)
+            )
+            costs["cold_start"].append(3)
+
+        # Baseline 2: retain the first estimate forever and never validate it.
+        initial_probes = _probe_mean(
+            initial_mass,
+            seed=trial_seed + 20_000,
+            count=3,
+            noise_std_m=noise_std_m,
+        )
+        blind_estimate = mean(p.estimated_mass_kg for p in initial_probes)
+        costs["blind_memory"].append(3)
+        for session_index, truth in enumerate(session_truths):
+            errors["blind_memory"][session_index].append(
+                _relative_error_percent(blind_estimate, truth)
+            )
+
+        # METIS: initialize memory; validate with one probe on later sessions.
+        memory_path = Path(f"/tmp/metis-memory-benchmark-{trial_seed}.json")
+        store = PhysicalMemoryStore(memory_path)
+        initial_results = _probe_mean(
+            initial_mass,
+            seed=trial_seed + 30_000,
+            count=3,
+            noise_std_m=noise_std_m,
+        )
+        metis_estimate = mean(p.estimated_mass_kg for p in initial_results)
+        record = store.add_estimate(
+            object_id="object-001",
+            parameter="mass",
+            value=metis_estimate,
+            unit="kg",
+            standard_deviation=float(np.std(
+                [p.estimated_mass_kg for p in initial_results], ddof=1
+            )),
+            conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
+            evidence_episode_ids=[f"{trial_seed}-A-{i}" for i in range(3)],
+            status=MemoryStatus.CURRENT,
+        )
+        store.save()
+        costs["metis_memory"].append(3)
+        errors["metis_memory"][0].append(
+            _relative_error_percent(metis_estimate, initial_mass)
+        )
+
+        for session_index in range(1, len(session_truths)):
+            truth = session_truths[session_index]
+            validation = simulate_mass_probe(
+                truth,
+                seed=trial_seed + 30_000 + session_index * 1_000,
+                position_noise_std_m=noise_std_m,
+            )
+            validation_estimate = validation.estimated_mass_kg
+            relative_shift = abs(validation_estimate - record.value) / max(
+                abs(record.value), 1e-12
+            )
+
+            # Use a deliberately explicit validation gate. The 25% threshold
+            # is an initial benchmark setting, not a calibrated detector.
+            changed = relative_shift > change_threshold_fraction
+            if session_index in (1, 3):
+                unchanged_opportunities += 1
+                false_stale += int(changed)
+            else:
+                changed_opportunities += 1
+                detected_changes += int(changed)
+            detection_residuals.append(relative_shift * 100.0)
+
+            if changed:
+                # Validation probe is retained as the first probe for the
+                # refreshed estimate; gather two more independent probes.
+                extra = _probe_mean(
+                    truth,
+                    seed=trial_seed + 40_000 + session_index * 1_000,
+                    count=2,
+                    noise_std_m=noise_std_m,
+                )
+                combined = [validation, *extra]
+                metis_estimate = mean(p.estimated_mass_kg for p in combined)
+                record = store.add_estimate(
+                    object_id="object-001",
+                    parameter="mass",
+                    value=metis_estimate,
+                    unit="kg",
+                    standard_deviation=float(np.std(
+                        [p.estimated_mass_kg for p in combined], ddof=1
+                    )),
+                    conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
+                    evidence_episode_ids=[
+                        f"{trial_seed}-{session_index}-{i}" for i in range(3)
+                    ],
+                    status=MemoryStatus.CURRENT,
+                )
+                costs["metis_memory"].append(3)
+            else:
+                # The validation interaction confirms consistency; keep the
+                # established estimate rather than replacing it with a noisy
+                # single-probe estimate.
+                costs["metis_memory"].append(1)
+
+            errors["metis_memory"][session_index].append(
+                _relative_error_percent(record.value, truth)
+            )
+        try:
+            memory_path.unlink()
+        except FileNotFoundError:
+            pass
+
+    summary = {}
+    for baseline, session_errors in errors.items():
+        flattened = [value for group in session_errors for value in group]
+        summary[baseline] = {
+            "mean_probe_interactions_per_four_sessions": float(mean(costs[baseline])),
+            "median_abs_relative_error_percent_by_session": {
+                session_names[index]: float(median(values))
+                for index, values in enumerate(session_errors)
+            },
+            "mean_abs_relative_error_percent_all_sessions": float(mean(flattened)),
+            "sessions_with_error_at_or_below_5_percent": int(
+                sum(value <= 5.0 for value in flattened)
+            ),
+            "total_session_observations": len(flattened),
+        }
+
+    return {
+        "benchmark": "METIS repeated-session physical-memory baseline",
+        "seed": seed,
+        "trials": trials,
+        "session_truth_masses_kg": dict(zip(session_names, session_truths)),
+        "configuration": {
+            "simulator": f"MuJoCo {mujoco.__version__}",
+            "model": "one free rigid body; 1D constant force; gravity=0; contacts disabled",
+            "force_n": 0.30,
+            "timestep_s": 0.002,
+            "probe_duration_s": 0.25,
+            "position_noise_std_m": noise_std_m,
+            "cold_start_probes_per_session": 3,
+            "initial_memory_probes": 3,
+            "validation_probes_per_reuse_session": 1,
+            "change_threshold_fraction": change_threshold_fraction,
+            "changed_mass_fraction": 0.50,
+        },
+        "change_monitor": {
+            "false_stale_rate": false_stale / max(unchanged_opportunities, 1),
+            "false_stale_count": false_stale,
+            "unchanged_session_opportunities": unchanged_opportunities,
+            "change_detection_recall": detected_changes / max(changed_opportunities, 1),
+            "detected_changes": detected_changes,
+            "changed_session_opportunities": changed_opportunities,
+            "median_validation_shift_percent": float(median(detection_residuals)),
+        },
+        "baselines": summary,
+        "interpretation_limits": [
+            "Simulation only; no physical robot, camera, tactile sensor, or sim-to-real transfer.",
+            "Gravity-free and contact-free single-body dynamics.",
+            "Known applied force; mass is the only changing physical parameter.",
+            "The validation gate is a fixed relative-change threshold, not a calibrated production detector.",
+            "Interaction counts are simulated probe episodes, not robot cycles, wall-clock latency, or monetary savings.",
+            "The benchmark tests a narrow repeated-session hypothesis and does not establish novelty.",
+        ],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--trials", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=20261217)
+    parser.add_argument("--noise-std-m", type=float, default=1e-5)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/repeated_session.json"))
+    args = parser.parse_args()
+
+    results = run_benchmark(
+        trials=args.trials,
+        seed=args.seed,
+        noise_std_m=args.noise_std_m,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    main()
