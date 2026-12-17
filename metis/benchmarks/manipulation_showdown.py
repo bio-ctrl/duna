@@ -64,6 +64,7 @@ def summarize_trials(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "mean_slip_distance_m": mean("slip_distance_m"),
                 "mean_object_displacement_m": mean("object_displacement_m"),
                 "mean_peak_contact_force_n": mean("peak_contact_force_n"),
+                "mean_peak_cube_contact_force_n": mean("peak_cube_contact_force_n"),
                 "mean_recovery_steps": mean("recovery_steps"),
                 "mean_recovery_latency_s": mean("recovery_latency_s"),
                 "mean_total_simulation_steps": mean("total_simulation_steps"),

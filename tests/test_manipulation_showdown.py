@@ -18,6 +18,7 @@ def _row(robot, method, seed, success=True):
         "slip_distance_m": 0.01,
         "object_displacement_m": 0.15,
         "peak_contact_force_n": 4.2,
+        "peak_cube_contact_force_n": 3.1,
         "recovery_steps": 10 if method == "METIS" else 0,
         "recovery_latency_s": 0.5 if method == "METIS" else 0.0,
         "total_simulation_steps": 100,
@@ -70,4 +71,5 @@ def test_aggregate_summary_keeps_failed_trials_in_denominator():
     assert baseline["task_success_rate"] == pytest.approx(0.5)
     assert metis["task_success_rate"] == pytest.approx(1.0)
     assert baseline["mean_slip_distance_m"] == pytest.approx(0.01)
+    assert baseline["mean_peak_cube_contact_force_n"] == pytest.approx(3.1)
     assert metis["mean_recovery_steps"] == pytest.approx(10.0)
