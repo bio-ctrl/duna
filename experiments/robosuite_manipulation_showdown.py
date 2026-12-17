@@ -52,6 +52,7 @@ PERTURBATION_CHECKPOINT_M = 0.04
 PERTURBATION_CHECKPOINT_TOLERANCE_M = 0.005
 PROBE_EFFORT_FRACTION = 0.05
 PROBE_DURATION_S = 0.10
+PROBE_STEP_M = 0.0005
 FRICTION_AFTER = 0.08
 GRIPPER_FORCE_CAP_N = 14.0
 SLIP_TRIGGER_M = 0.003
@@ -310,6 +311,7 @@ def run_trial(
     peak_cube_contact_force = 0.0
     max_slip = 0.0
     max_slip_after_perturbation = 0.0
+    post_perturbation_relative: np.ndarray | None = None
     eef_position_after_close: list[float] | None = None
     gripper_site_name: str | None = None
     gripper_site_offset_at_reset: list[float] | None = None
@@ -499,13 +501,16 @@ def run_trial(
                 nonlocal max_slip, max_slip_after_perturbation
                 object_now = np.asarray(observation["cube_pos"], dtype=float)
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                slip_now = relative_slip_distance(
+                slip_from_grasp = relative_slip_distance(
                     grasp_relative, object_now, eef_now
                 )
-                max_slip = max(max_slip, slip_now)
-                if perturbation_applied:
+                max_slip = max(max_slip, slip_from_grasp)
+                if perturbation_applied and post_perturbation_relative is not None:
+                    slip_since_intervention = relative_slip_distance(
+                        post_perturbation_relative, object_now, eef_now
+                    )
                     max_slip_after_perturbation = max(
-                        max_slip_after_perturbation, slip_now
+                        max_slip_after_perturbation, slip_since_intervention
                     )
 
             _, start_pad_offset = gripper_fingerpad_center_offset(env, observation["robot0_eef_pos"])
@@ -533,6 +538,12 @@ def run_trial(
                     perturbation_checkpoint_height_m - PERTURBATION_CHECKPOINT_M
                 ) <= PERTURBATION_CHECKPOINT_TOLERANCE_M
             )
+            if perturbation_checkpoint_reached:
+                # Refresh the prior at the exact intervention pose so the
+                # residual compares like-for-like contact loading.
+                friction_proxy_before = _gripper_cube_friction_proxy(
+                    env, body_id
+                )
 
             if not perturbation_checkpoint_reached:
                 failure_reason = (
@@ -564,26 +575,20 @@ def run_trial(
                 gripper_force_cap_applied = True
                 perturbation_applied = True
 
-                # Both methods receive an identical post-intervention
-                # diagnostic ascent. The policy may diverge only afterward.
-                diagnostic_lift_target = checkpoint_pad_center + np.array([0.0, 0.0, 0.02])
-                for _ in range(12):
-                    eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                    _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
-                    current_pad_center = eef_now + live_pad_offset
-                    if float(np.linalg.norm(diagnostic_lift_target - current_pad_center)) <= 0.002:
-                        break
-                    step(_position_action(
-                        env, observation, diagnostic_lift_target,
-                        gripper_command=GRIPPER_CLOSE_COMMAND,
-                        max_action_fraction=BASELINE_LIFT_ACTION_FRACTION,
-                    ))
-                    update_slip()
-
+                # Re-anchor post-change slip at the perturbation instant and
+                # invoke Duna's monitor before any further upward movement.
+                # Baseline proceeds blindly; Duna may probe and replan first.
+                post_perturbation_relative = (
+                    np.asarray(observation["cube_pos"], dtype=float)
+                    - np.asarray(observation["robot0_eef_pos"], dtype=float)
+                ).copy()
+                update_slip()
                 cube_effective_contact_friction_at_event = (
                     _cube_contact_friction_records(env, body_id)
                 )
-                friction_proxy_at_event = _gripper_cube_friction_proxy(env, body_id)
+                friction_proxy_at_event = _gripper_cube_friction_proxy(
+                    env, body_id
+                )
 
             if perturbation_applied and method == "Duna" and friction_proxy_before is None:
                 recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
@@ -655,7 +660,7 @@ def run_trial(
                         _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
                         current_pad_center = eef_now + live_pad_offset
                         probe_target = current_pad_center + np.array(
-                            [0.0, 0.0, 0.0015 * (probe_index + 1)]
+                            [0.0, 0.0, PROBE_STEP_M * (probe_index + 1)]
                         )
                         step(_position_action(
                             env, observation, probe_target,
@@ -895,6 +900,7 @@ def run_benchmark(
             "duna_min_lift_action_fraction": MIN_DUNA_LIFT_ACTION_FRACTION,
             "probe_duration_s": PROBE_DURATION_S,
             "probe_effort_fraction": PROBE_EFFORT_FRACTION,
+            "probe_step_height_m": PROBE_STEP_M,
             "gripper_action_convention": "open=-1.0, close=+1.0",
             "slip_definition": "maximum norm of (cube_position - eef_position) minus its captured post-grasp reference vector, measured from grasp through terminal hold",
             "contact_utilization_definition": "sum of tangential finger-pad/cube MuJoCo contact-wrench components divided by summed absolute normal components; dimensionless proxy, not material friction coefficient",
@@ -910,6 +916,8 @@ def run_benchmark(
             "The stock seed-dependent robosuite cube mass and inertia are normalized to 0.05 kg before grasping in both matched methods; the original model mass and scale factor are logged.",
             "The 4x mass and inertia change from 0.05 kg to 0.20 kg, cube sliding-friction setting, and finger-actuator force limits are simulator model interventions.",
             "The requested 40 mm checkpoint is measured from the post-grasp finger-pad midpoint before the payload/friction/force-cap interventions.",
+            "Duna observes the changed contact proxy and begins its bounded probe immediately after the intervention, before additional lift motion; Baseline continues at full normalized action fraction.",
+            "The bounded 0.10 s probe uses two 0.5 mm simulated upward increments at 5% action fraction; evidence is rejected if contact is unavailable, measurements are non-finite, or post-change slip exceeds the declared 9 mm envelope.",
             "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
             "The configured 0.08 cube sliding-friction value is applied using elevated cube-geom priority; per-contact effective sliding coefficients are logged to avoid MuJoCo's default equal-priority maximum-friction mixing masking the intervention.",
             "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
