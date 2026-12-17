@@ -26,11 +26,11 @@ The first notebook is designed to establish a reproducible simulation and baseli
 
 - `STATUS.md` — living master status and append-only dated ledger.
 - `docs/` — company thesis, architecture, competitive review plan, hypotheses, protocol, and business model.
-- `metis/` — Python package scaffold for perception, physics inference, system identification, uncertainty, prediction, and control.
+- `metis/` — Python package for physical inference, versioned physical memory, residual change monitoring, benchmark runners, and optional robotics adapters.
 - `simulation/` — MuJoCo model and scenario definitions.
 - `experiments/` — experiment protocol and result-record template.
 - `notebooks/` — Google Colab entry point.
-- `tests/` — automated tests.
+- `tests/` — automated tests, including persistence, benchmark, and robosuite adapter tests.
 - `.github/workflows/` — basic test workflow.
 
 ## Development
