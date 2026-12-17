@@ -5,6 +5,9 @@ def test_mujoco_mass_probe_recovers_known_mass():
     result = simulate_mass_probe(2.0, seed=7, position_noise_std_m=0.0)
     assert abs(result.estimated_mass_kg - 2.0) < 1e-6
     assert result.samples > 10
+    assert result.mass_std_kg == 0.0
+    noisy = simulate_mass_probe(2.0, seed=7, position_noise_std_m=1e-6)
+    assert noisy.mass_std_kg > 0.0
 
 
 def test_repeated_session_benchmark_is_deterministic_and_reports_comparisons():
