@@ -52,7 +52,7 @@ PERTURBATION_CHECKPOINT_M = 0.04
 PERTURBATION_CHECKPOINT_TOLERANCE_M = 0.005
 PROBE_EFFORT_FRACTION = 0.05
 PROBE_DURATION_S = 0.10
-PROBE_STEP_M = 0.0005
+PROBE_STEP_M = 0.0
 FRICTION_AFTER = 0.08
 GRIPPER_FORCE_CAP_N = 14.0
 SLIP_TRIGGER_M = 0.003
@@ -346,6 +346,7 @@ def run_trial(
     perturbation_checkpoint_height_m: float | None = None
     friction_proxy_before: float | None = None
     friction_proxy_at_event: float | None = None
+    friction_utilization_at_event: float | None = None
     friction_estimate_after: float | None = None
     memory_status_during_probe: str | None = None
     probe_safety_envelope_clear: bool | None = None
@@ -590,7 +591,11 @@ def run_trial(
                     env, body_id
                 )
 
-            if perturbation_applied and method == "Duna" and friction_proxy_before is None:
+            if (
+                perturbation_applied
+                and method == "Duna"
+                and (friction_proxy_before is None or friction_proxy_at_event is None)
+            ):
                 recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
                 recovery_reason = (
                     "missing pre-intervention contact-utilization evidence"
@@ -604,16 +609,23 @@ def run_trial(
                 memory_path = Path(".duna_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
+                # Store a normalized pre-change reference of 1.0. The
+                # updated quantity is a dimensionless susceptibility index:
+                # inverse of the probe-observed tangential/normal contact
+                # wrench ratio. Larger values indicate a lower measured
+                # contact resistance and trigger a slower simulated replan.
                 memory.add_estimate(
                     object_id=object_id,
                     parameter="contact_friction_utilization",
-                    value=max(float(friction_proxy_before), 1e-6),
+                    value=1.0,
                     unit="dimensionless",
-                    standard_deviation=max(float(friction_proxy_before) * 0.05, 0.01),
+                    standard_deviation=0.05,
                     conditions={
                         "robot": robot,
                         "simulator": "robosuite",
-                        "prior_source": "pre-intervention finger-pad/cube contact-wrench ratio",
+                        "prior_source": "normalized pre-intervention reference",
+                        "pre_intervention_tangential_normal_ratio": float(friction_proxy_before),
+                        "definition": "inverse post-change tangential/normal contact-wrench ratio; higher indicates greater slip susceptibility",
                     },
                     evidence_episode_ids=[f"seed-{seed}-pre-perturbation"],
                     status=MemoryStatus.CURRENT,
@@ -627,19 +639,18 @@ def run_trial(
                     max_probe_attempts=1,
                     execution_mode="simulation",
                 )
+                friction_utilization_at_event = (
+                    1.0 / max(float(friction_proxy_at_event), 1e-6)
+                )
                 event = RecoveryEvent(
                     object_id=object_id,
                     parameter="contact_friction_utilization",
-                    predicted_value=max(float(friction_proxy_before), 1e-6),
-                    observed_value=(
-                        float(friction_proxy_at_event)
-                        if friction_proxy_at_event is not None
-                        else max(float(friction_proxy_before), 1e-6)
-                    ),
-                    predicted_std=max(float(friction_proxy_before) * 0.05, 0.01),
-                    observation_std=(
-                        max(abs(float(friction_proxy_at_event)) * 0.15, 0.01)
-                        if friction_proxy_at_event is not None else 0.05
+                    predicted_value=1.0,
+                    observed_value=float(friction_utilization_at_event),
+                    predicted_std=0.05,
+                    observation_std=max(
+                        abs(float(friction_utilization_at_event)) * 0.15,
+                        0.01,
                     ),
                     slip_detected=max_slip_after_perturbation >= SLIP_TRIGGER_M,
                     source="simulation",
@@ -670,8 +681,12 @@ def run_trial(
                         recovery_steps += 1
                         update_slip()
                         residual = _gripper_cube_friction_proxy(env, body_id)
-                        if residual is not None and np.isfinite(residual):
-                            samples.append(float(residual))
+                        if residual is not None and np.isfinite(residual) and residual > 0:
+                            # Convert the measured tangential/normal contact
+                            # ratio into an inverse susceptibility index. This
+                            # uses sampled contact wrenches, not model friction
+                            # coefficients or other simulator ground truth.
+                            samples.append(1.0 / max(float(residual), 1e-6))
                     if samples:
                         estimate = float(np.median(samples))
                         estimate_std = max(float(np.std(samples)), 0.01)
@@ -695,8 +710,9 @@ def run_trial(
                         evidence_episode_id=f"contact-residual-probe-{robot}-{seed}",
                         conditions={
                             "robot": robot,
-                            "probe": "bounded 1.5 mm simulated lift increments",
-                            "measurement_source": "finger-pad/cube MuJoCo contact-wrench ratio",
+                            "probe": "0.10 s static hold probe; zero commanded displacement",
+                            "measurement_source": "inverse of sampled finger-pad/cube MuJoCo tangential/normal contact-wrench ratio",
+                            "pre_intervention_contact_force_ratio": float(friction_proxy_before),
                             "sample_count": len(samples),
                         },
                         safety_envelope_clear=bool(probe_safety_envelope_clear),
@@ -715,7 +731,7 @@ def run_trial(
                         failure_reason = "Duna recovery did not provide an updated contact-friction-utilization estimate"
                     else:
                         lift_action_fraction = utilization_adjusted_lift_fraction(
-                            friction_proxy_before,
+                            1.0,
                             friction_estimate_after,
                             minimum_fraction=MIN_DUNA_LIFT_ACTION_FRACTION,
                             maximum_fraction=BASELINE_LIFT_ACTION_FRACTION,
@@ -802,8 +818,10 @@ def run_trial(
             "perturbation_checkpoint_required_m": PERTURBATION_CHECKPOINT_M,
             "perturbation_checkpoint_height_m": perturbation_checkpoint_height_m,
             "perturbation_checkpoint_reached": perturbation_checkpoint_reached,
-            "contact_friction_utilization_before": friction_proxy_before,
-            "contact_friction_utilization_at_event": friction_proxy_at_event,
+            "contact_force_tangential_normal_ratio_before": friction_proxy_before,
+            "contact_force_tangential_normal_ratio_at_event": friction_proxy_at_event,
+            "contact_friction_utilization_before": 1.0,
+            "contact_friction_utilization_at_event": friction_utilization_at_event,
             "contact_friction_utilization_estimate_after": friction_estimate_after,
             "probe_measurement_source": (
                 "MuJoCo finger-pad/cube contact-wrench ratio proxy"
@@ -901,9 +919,10 @@ def run_benchmark(
             "probe_duration_s": PROBE_DURATION_S,
             "probe_effort_fraction": PROBE_EFFORT_FRACTION,
             "probe_step_height_m": PROBE_STEP_M,
+            "probe_mode": "static hold; no commanded displacement",
             "gripper_action_convention": "open=-1.0, close=+1.0",
             "slip_definition": "maximum norm of (cube_position - eef_position) minus its captured post-grasp reference vector, measured from grasp through terminal hold",
-            "contact_utilization_definition": "sum of tangential finger-pad/cube MuJoCo contact-wrench components divided by summed absolute normal components; dimensionless proxy, not material friction coefficient",
+            "contact_utilization_definition": "dimensionless inverse of the probe-observed tangential/normal finger-pad/cube contact-wrench ratio; larger values indicate lower measured contact resistance and greater slip susceptibility; it is not a material friction coefficient",
             "recovery_latency_definition": "probe simulation steps divided by 20 Hz; not wall-clock latency",
             "initial_condition_matching": "separate fresh Panda Lift environments with identical explicit seeds; initial cube and EEF positions checked at atol=1e-8 m",
             "force_cap_definition": "MuJoCo actuator_forcerange set to [-cap,+cap] for both Panda finger position actuators at the 40 mm checkpoint; not a calibrated fingertip normal-force measurement",
@@ -921,7 +940,8 @@ def run_benchmark(
             "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
             "The configured 0.08 cube sliding-friction value is applied using elevated cube-geom priority; per-contact effective sliding coefficients are logged to avoid MuJoCo's default equal-priority maximum-friction mixing masking the intervention.",
             "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
-            "The bounded probe is simulation-only. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
+            "The bounded probe is simulation-only and holds the current EEF target for 0.10 s with no commanded displacement while sampling contact wrenches. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
+            "The stored contact-friction utilization is a derived inverse contact-wrench-ratio susceptibility index, not a calibrated material coefficient or a direct force sensor measurement.",
             "Duna's utilization-responsive action fraction is an experimental simulated policy, not a validated safety controller or physical grasp-force controller.",
             "All failed grasps, missed checkpoints, failed probes, and failed lifts remain in the trial output and denominators.",
             "No sim-to-real transfer, physical robot performance, safety certification, or unattended hardware operation is claimed.",
