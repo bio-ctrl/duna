@@ -283,3 +283,29 @@ def test_normalized_action_slew_rejects_nonfinite_values():
 
     with pytest.raises(ValueError, match="actions must be finite"):
         slew_limit_normalized_action(0.0, float("nan"))
+
+
+
+def test_coulomb_grip_margin_and_upward_acceleration_boundary_match_first_principles():
+    from duna.benchmarks.manipulation_showdown import (
+        coulomb_grip_margin_ratio,
+        upward_acceleration_boundary_m_s2,
+    )
+
+    margin = coulomb_grip_margin_ratio(0.15, 0.12, 22.3)
+    boundary = upward_acceleration_boundary_m_s2(0.15, 0.12, 22.3)
+
+    assert margin == pytest.approx(1.82, rel=0.01)
+    assert boundary == pytest.approx(8.03, abs=0.03)
+
+
+def test_coulomb_grip_helpers_reject_nonphysical_inputs():
+    from duna.benchmarks.manipulation_showdown import (
+        coulomb_grip_margin_ratio,
+        upward_acceleration_boundary_m_s2,
+    )
+
+    with pytest.raises(ValueError, match="mass/gravity"):
+        coulomb_grip_margin_ratio(0.0, 0.12, 22.3)
+    with pytest.raises(ValueError, match="finite"):
+        upward_acceleration_boundary_m_s2(0.15, 0.12, float("nan"))
