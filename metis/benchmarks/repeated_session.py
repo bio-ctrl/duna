@@ -111,19 +111,19 @@ def run_benchmark(
     trials: int = 30,
     seed: int = 20261217,
     noise_std_m: float = 1e-5,
-    change_threshold_fraction: float = 0.25,
+    change_threshold_sigma: float = 3.0,
 ) -> dict:
     """Compare cold-start, blind-memory, and validated memory over four sessions."""
     if trials < 1:
         raise ValueError("trials must be at least 1")
-    if not 0 < change_threshold_fraction < 1:
-        raise ValueError("change threshold must be between zero and one")
+    if change_threshold_sigma <= 0:
+        raise ValueError("change_threshold_sigma must be positive")
 
     initial_mass = 15.0
     changed_mass = 22.5  # Deliberate +50% change at the same object identity.
     session_truths = [initial_mass, initial_mass, changed_mass, changed_mass]
     session_names = ["A_initial", "B_unchanged", "C_changed", "D_unchanged_after_update"]
-    monitor = ResidualChangeMonitor(threshold_sigma=3.0)
+    monitor = ResidualChangeMonitor(threshold_sigma=change_threshold_sigma)
 
     errors = {
         "cold_start": [[] for _ in session_truths],
@@ -136,6 +136,7 @@ def run_benchmark(
     detected_changes = 0
     changed_opportunities = 0
     detection_residuals: list[float] = []
+    normalized_residuals: list[float] = []
 
     for trial in range(trials):
         trial_seed = seed + trial * 100_000
@@ -218,9 +219,17 @@ def run_benchmark(
                 abs(record.value), 1e-12
             )
 
-            # Use a deliberately explicit validation gate. The 25% threshold
-            # is an initial benchmark setting, not a calibrated detector.
-            changed = relative_shift > change_threshold_fraction
+            # Use stored across-probe dispersion as a provisional uncertainty
+            # proxy for both prior-model and validation-probe uncertainty.
+            # This proxy requires calibration on richer/noisier data.
+            assessment = monitor.assess(
+                predicted_value=record.value,
+                observed_value=validation_estimate,
+                predicted_std=record.standard_deviation,
+                observation_std=record.standard_deviation,
+            )
+            changed = assessment.stale
+            normalized_residuals.append(assessment.normalized_residual)
             if session_index in (1, 3):
                 unchanged_opportunities += 1
                 false_stale += int(changed)
@@ -303,7 +312,7 @@ def run_benchmark(
             "cold_start_probes_per_session": 3,
             "initial_memory_probes": 3,
             "validation_probes_per_reuse_session": 1,
-            "change_threshold_fraction": change_threshold_fraction,
+            "change_threshold_sigma": change_threshold_sigma,
             "changed_mass_fraction": 0.50,
         },
         "change_monitor": {
@@ -314,13 +323,14 @@ def run_benchmark(
             "detected_changes": detected_changes,
             "changed_session_opportunities": changed_opportunities,
             "median_validation_shift_percent": float(median(detection_residuals)),
+            "median_normalized_residual": float(median(normalized_residuals)),
         },
         "baselines": summary,
         "interpretation_limits": [
             "Simulation only; no physical robot, camera, tactile sensor, or sim-to-real transfer.",
             "Gravity-free and contact-free single-body dynamics.",
             "Known applied force; mass is the only changing physical parameter.",
-            "The validation gate is a fixed relative-change threshold, not a calibrated production detector.",
+            "The residual monitor uses across-probe dispersion as a provisional uncertainty proxy; calibration and threshold selection remain open research tasks.",
             "Interaction counts are simulated probe episodes, not robot cycles, wall-clock latency, or monetary savings.",
             "The benchmark tests a narrow repeated-session hypothesis and does not establish novelty.",
         ],
