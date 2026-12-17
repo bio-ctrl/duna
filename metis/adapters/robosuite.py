@@ -65,3 +65,77 @@ def observation_from_robosuite(
     if not values:
         raise ValueError("observation contains no finite numeric values")
     return Observation(timestamp_s=timestamp_s, values=values, source=source)
+
+
+
+class RobosuiteEnvAdapter:
+    """Small simulator adapter around an existing robosuite environment.
+
+    Actions are forwarded only to the supplied robosuite simulation object.
+    This class is not a real-hardware driver or a safety controller.
+    """
+
+    def __init__(self, env: Any, *, control_timestep_s: float = 0.05):
+        if control_timestep_s <= 0:
+            raise ValueError("control_timestep_s must be positive")
+        self.env = env
+        self.control_timestep_s = float(control_timestep_s)
+        self.elapsed_steps = 0
+
+    def reset(self) -> Observation:
+        result = self.env.reset()
+        # Support robosuite's observation-only reset and Gymnasium-style
+        # (observation, info) reset signatures.
+        observation = result[0] if isinstance(result, tuple) and len(result) == 2 else result
+        if not isinstance(observation, Mapping):
+            raise TypeError("robosuite reset must return an observation mapping")
+        self.elapsed_steps = 0
+        return observation_from_robosuite(observation, timestamp_s=0.0)
+
+    def step(self, action: Any) -> tuple[Observation, float, bool, dict[str, Any]]:
+        result = self.env.step(action)
+        if not isinstance(result, tuple):
+            raise TypeError("robosuite step must return a tuple")
+        if len(result) == 4:
+            observation, reward, done, info = result
+        elif len(result) == 5:
+            observation, reward, terminated, truncated, info = result
+            done = bool(terminated) or bool(truncated)
+        else:
+            raise ValueError("unsupported environment step return signature")
+        if not isinstance(observation, Mapping):
+            raise TypeError("robosuite step observation must be a mapping")
+        if not isinstance(info, Mapping):
+            info = {"raw_info": info}
+        self.elapsed_steps += 1
+        timestamp = self.elapsed_steps * self.control_timestep_s
+        return (
+            observation_from_robosuite(observation, timestamp_s=timestamp),
+            float(reward),
+            bool(done),
+            dict(info),
+        )
+
+
+def make_robosuite_lift_env(
+    *,
+    robot: str = "Panda",
+    control_timestep_s: float = 0.05,
+) -> RobosuiteEnvAdapter:
+    """Create a headless robosuite Lift simulation using the optional extra."""
+    try:
+        import robosuite
+    except ImportError as exc:
+        raise RuntimeError(
+            "robosuite is optional; install METIS with "
+            "`pip install -e '.[robotics]'` to enable this environment."
+        ) from exc
+
+    env = robosuite.make(
+        env_name="Lift",
+        robots=robot,
+        has_renderer=False,
+        has_offscreen_renderer=False,
+        use_camera_obs=False,
+    )
+    return RobosuiteEnvAdapter(env, control_timestep_s=control_timestep_s)
