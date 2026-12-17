@@ -45,7 +45,7 @@ from duna.recovery.loop import (
 ROBOTS = ("Panda",)
 METHODS = ("Baseline", "Duna")
 DEFAULT_SEEDS = (11, 23, 37)
-CALIBRATION_SEEDS = (211, 223, 227)
+CALIBRATION_SEEDS = (311, 313, 317)
 CANDIDATE_FORCE_CAPS_N = (14.0, 12.0, 10.0)
 MASS_MULTIPLIER = 4.0
 NOMINAL_CUBE_MASS_KG = 0.05
@@ -59,6 +59,7 @@ FRICTION_AFTER = 0.08
 GRIPPER_FORCE_CAP_N = 14.0
 SLIP_TRIGGER_M = 0.001
 PROBE_SLIP_ENVELOPE_M = 0.003
+RECOVERY_ABORT_SLIP_M = 0.003
 CONTACT_RATIO_CHANGE_TRIGGER = 0.10
 GRIP_STABILIZATION_DURATION_S = 0.20
 LIFT_ACTION_SLEW_PER_STEP = 0.04
@@ -419,6 +420,7 @@ def run_trial(
     cube_effective_contact_friction_at_event: list[dict[str, Any]] = []
     friction_perturbation_applied = False
     gripper_force_cap_applied = False
+    gripper_force_cap_applied_before_grasp = False
     gripper_force_cap_actuator_names: list[str] = []
     gripper_force_cap_original_ranges: list[list[float]] = []
     perturbation_checkpoint_reached = False
@@ -476,6 +478,16 @@ def run_trial(
         cube_mass_normalized_kg = float(
             env.sim.model.body_mass[cube_body_id]
         )
+
+        # Apply the selected matched actuator budget before approach and grasp,
+        # rather than introducing a sudden force-range reduction at the
+        # perturbation checkpoint. Both controllers use the same candidate cap.
+        (
+            gripper_force_cap_actuator_names,
+            gripper_force_cap_original_ranges,
+        ) = _set_panda_gripper_force_cap(env, gripper_force_cap_n)
+        gripper_force_cap_applied = True
+        gripper_force_cap_applied_before_grasp = True
 
         initial_cube = np.asarray(observation["cube_pos"], dtype=float).copy()
         initial_eef = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
@@ -673,11 +685,8 @@ def run_trial(
                 friction_after = FRICTION_AFTER
                 friction_perturbation_applied = True
 
-                (
-                    gripper_force_cap_actuator_names,
-                    gripper_force_cap_original_ranges,
-                ) = _set_panda_gripper_force_cap(env, gripper_force_cap_n)
-                gripper_force_cap_applied = True
+                # The matched actuator force cap was applied before approach
+                # and has remained active throughout this trial.
                 perturbation_applied = True
 
                 # Re-anchor post-change slip at the perturbation instant and
@@ -909,7 +918,7 @@ def run_trial(
                         )
                         if (
                             float(trace_row["slip_since_intervention_m"])
-                            >= SLIP_TRIGGER_M
+                             >= RECOVERY_ABORT_SLIP_M
                             or not trace_row["both_fingerpads_contacting_cube"]
                         ):
                             stabilization_ok = False
@@ -1000,7 +1009,7 @@ def run_trial(
                         and recovery_state == RecoveryState.READY_FOR_REPLAN.value
                         and (
                             float(trace_row["slip_since_intervention_m"])
-                            >= SLIP_TRIGGER_M
+                             >= RECOVERY_ABORT_SLIP_M
                             or not trace_row["both_fingerpads_contacting_cube"]
                         )
                     ):
@@ -1066,7 +1075,7 @@ def run_trial(
                             and recovery_state == RecoveryState.READY_FOR_REPLAN.value
                             and (
                                 float(trace_row["slip_since_intervention_m"])
-                                >= SLIP_TRIGGER_M
+                                 >= RECOVERY_ABORT_SLIP_M
                                 or not trace_row["both_fingerpads_contacting_cube"]
                             )
                         ):
@@ -1117,6 +1126,11 @@ def run_trial(
             "friction_perturbation_applied": friction_perturbation_applied,
             "gripper_force_cap_n": float(gripper_force_cap_n) if gripper_force_cap_applied else None,
             "gripper_force_cap_applied": gripper_force_cap_applied,
+            "gripper_force_cap_applied_before_grasp": gripper_force_cap_applied_before_grasp,
+            "gripper_force_cap_application_stage": (
+                "after_reset_before_approach"
+                if gripper_force_cap_applied_before_grasp else "NOT_APPLIED"
+            ),
             "gripper_force_cap_actuator_names": gripper_force_cap_actuator_names,
             "gripper_force_cap_original_ranges_n": gripper_force_cap_original_ranges,
             "perturbation_checkpoint_required_m": PERTURBATION_CHECKPOINT_M,
@@ -1215,7 +1229,7 @@ def run_benchmark(
             "robots": ["Panda"],
             "methods": {
                 "Baseline": "matched grasp and 40 mm pre-perturbation ascent; fixed full-speed continuation without anomaly recovery",
-                "Duna": "matched grasp and ascent; 1 mm slip / 10% symmetric contact-residual trigger; bounded probe; 0.20 s full-close stabilization; slew-limited lift with per-step contact and actuator monitoring",
+                "Duna": "matched grasp and ascent under a force cap applied before approach; 1 mm slip / 10% symmetric contact-residual trigger; bounded probe; 0.20 s full-close stabilization; 3 mm abort hysteresis; slew-limited lift with per-step contact and actuator monitoring",
             },
             "trials_per_method": len(selected_seeds),
             "seeds": selected_seeds,
@@ -1229,6 +1243,7 @@ def run_benchmark(
             "panda_per_finger_actuator_force_cap_n": float(force_cap_n),
             "friction_probe_duration_s": PROBE_DURATION_S,
             "slip_trigger_threshold_m": SLIP_TRIGGER_M,
+            "recovery_abort_slip_threshold_m": RECOVERY_ABORT_SLIP_M,
             "probe_slip_envelope_m": PROBE_SLIP_ENVELOPE_M,
             "contact_ratio_change_trigger_fraction": CONTACT_RATIO_CHANGE_TRIGGER,
             "grip_stabilization_duration_s": GRIP_STABILIZATION_DURATION_S,
@@ -1260,7 +1275,7 @@ def run_benchmark(
             "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
             "The configured 0.08 cube sliding-friction value is applied using elevated cube-geom priority; per-contact effective sliding coefficients are logged to avoid MuJoCo's default equal-priority maximum-friction mixing masking the intervention.",
             "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
-            "The bounded probe is simulation-only and holds the current EEF target for 0.10 s with no commanded displacement while sampling contact wrenches. Accepted CURRENT evidence is followed by a 0.20 s in-place stabilization using the existing +1.0 close command within the configured per-finger actuator cap, then a normalized vertical action slew limit of 0.04 per 20 Hz step. Slip or pad-contact loss aborts further lift motion and invalidates the cached estimate. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
+            "The selected per-finger actuator cap is applied immediately after environment reset, before approach/grasp, and remains active for Baseline and Duna throughout the trial. The bounded probe is simulation-only and holds the current EEF target for 0.10 s with no commanded displacement while sampling contact wrenches. Accepted CURRENT evidence is followed by a 0.20 s in-place stabilization using the existing +1.0 close command within the configured per-finger actuator cap, then a normalized vertical action slew limit of 0.04 per 20 Hz step. The 1 mm threshold triggers recovery; a separate 3 mm slip envelope or pad-contact loss aborts further lift motion and invalidates the cached estimate. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
             "The stored contact-friction utilization is a derived inverse contact-wrench-ratio susceptibility index, not a calibrated material coefficient or a direct force sensor measurement.",
             "Duna's utilization-responsive action fraction is an experimental simulated policy, not a validated safety controller or physical grasp-force controller.",
             "All failed grasps, missed checkpoints, failed probes, and failed lifts remain in the trial output and denominators.",
