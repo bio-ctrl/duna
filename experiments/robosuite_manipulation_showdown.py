@@ -107,8 +107,17 @@ def _cube_contact_pairs(env: Any, cube_body_id: int) -> list[dict[str, str]]:
 
 
 
-def _set_cube_surface_friction(env: Any, sliding_friction: float) -> float:
-    """Apply a controlled friction intervention to all cube contact geoms."""
+def _set_cube_surface_friction(
+    env: Any,
+    sliding_friction: float,
+) -> tuple[float, list[int]]:
+    """Set cube sliding friction and make that surface govern pair friction.
+
+    MuJoCo's default equal-priority friction mixing selects the maximum
+    coefficient. Raising cube geom priority makes the cube's coefficient win
+    over higher-friction finger pads and table geoms without changing global
+    friction-mixing rules for unrelated contacts.
+    """
     model = env.sim.model._model
     cube_geom_names = set(str(name) for name in env.cube.contact_geoms)
     geom_ids = [
@@ -123,9 +132,35 @@ def _set_cube_surface_friction(env: Any, sliding_friction: float) -> float:
     if not geom_ids:
         raise RuntimeError("could not resolve cube contact geometry for friction intervention")
     original = np.asarray(model.geom_friction[geom_ids, 0], dtype=float).copy()
+    original_priorities = np.asarray(model.geom_priority[geom_ids], dtype=int).copy()
     model.geom_friction[geom_ids, 0] = float(sliding_friction)
+    model.geom_priority[geom_ids] = int(np.max(model.geom_priority) + 1)
     env.sim.forward()
-    return float(np.mean(original))
+    return float(np.mean(original)), original_priorities.tolist()
+
+
+def _cube_contact_friction_records(
+    env: Any,
+    cube_body_id: int,
+) -> list[dict[str, Any]]:
+    """Read the effective MuJoCo sliding-friction coefficient for cube contacts."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    records: list[dict[str, Any]] = []
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+        body1 = int(model.geom_bodyid[geom1])
+        body2 = int(model.geom_bodyid[geom2])
+        if body1 != cube_body_id and body2 != cube_body_id:
+            continue
+        records.append({
+            "geom1": str(model.geom(geom1).name),
+            "geom2": str(model.geom(geom2).name),
+            "effective_sliding_friction": float(contact.friction[0]),
+        })
+    return records
 
 
 def _set_panda_gripper_force_cap(
@@ -299,6 +334,8 @@ def run_trial(
     mass_after: float | None = None
     friction_before: float | None = None
     friction_after: float | None = None
+    cube_geom_priority_before: list[int] = []
+    cube_effective_contact_friction_at_event: list[dict[str, Any]] = []
     friction_perturbation_applied = False
     gripper_force_cap_applied = False
     gripper_force_cap_actuator_names: list[str] = []
@@ -514,7 +551,9 @@ def run_trial(
                 )
                 env.sim.forward()
 
-                friction_before = _set_cube_surface_friction(env, FRICTION_AFTER)
+                friction_before, cube_geom_priority_before = _set_cube_surface_friction(
+                    env, FRICTION_AFTER
+                )
                 friction_after = FRICTION_AFTER
                 friction_perturbation_applied = True
 
@@ -541,6 +580,9 @@ def run_trial(
                     ))
                     update_slip()
 
+                cube_effective_contact_friction_at_event = (
+                    _cube_contact_friction_records(env, body_id)
+                )
                 friction_proxy_at_event = _gripper_cube_friction_proxy(env, body_id)
 
             if perturbation_applied and method == "Duna" and friction_proxy_before is None:
@@ -745,6 +787,8 @@ def run_trial(
             "mass_estimate_after_kg": None,
             "friction_before": friction_before,
             "friction_after": friction_after,
+            "cube_geom_priority_before": cube_geom_priority_before,
+            "cube_effective_contact_friction_at_event": cube_effective_contact_friction_at_event,
             "friction_perturbation_applied": friction_perturbation_applied,
             "gripper_force_cap_n": float(gripper_force_cap_n) if gripper_force_cap_applied else None,
             "gripper_force_cap_applied": gripper_force_cap_applied,
@@ -857,6 +901,7 @@ def run_benchmark(
             "recovery_latency_definition": "probe simulation steps divided by 20 Hz; not wall-clock latency",
             "initial_condition_matching": "separate fresh Panda Lift environments with identical explicit seeds; initial cube and EEF positions checked at atol=1e-8 m",
             "force_cap_definition": "MuJoCo actuator_forcerange set to [-cap,+cap] for both Panda finger position actuators at the 40 mm checkpoint; not a calibrated fingertip normal-force measurement",
+            "friction_application_definition": "cube collision geom friction set to 0.08 and cube geom priority raised above all other geoms so the cube coefficient governs its contact pairs; actual effective contact.friction[0] values are recorded per pair",
         },
         "trials": rows,
         "aggregates": summarize_trials(rows),
@@ -866,6 +911,7 @@ def run_benchmark(
             "The 4x mass and inertia change from 0.05 kg to 0.20 kg, cube sliding-friction setting, and finger-actuator force limits are simulator model interventions.",
             "The requested 40 mm checkpoint is measured from the post-grasp finger-pad midpoint before the payload/friction/force-cap interventions.",
             "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
+            "The configured 0.08 cube sliding-friction value is applied using elevated cube-geom priority; per-contact effective sliding coefficients are logged to avoid MuJoCo's default equal-priority maximum-friction mixing masking the intervention.",
             "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
             "The bounded probe is simulation-only. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
             "Duna's utilization-responsive action fraction is an experimental simulated policy, not a validated safety controller or physical grasp-force controller.",
