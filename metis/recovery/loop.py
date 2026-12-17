@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import math
+from collections.abc import Callable
 from typing import Mapping
 
 from metis.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
@@ -300,6 +301,48 @@ class SimulationRecoveryLoop:
             memory_status=status,
             actuation_authorized=False,
         )
+
+    def recover(
+        self,
+        event: RecoveryEvent,
+        probe_provider: Callable[[ProbeRequest], ProbeMeasurement],
+    ) -> RecoveryDecision:
+        """Run the complete anomaly-to-replan loop using a simulator callback.
+
+        The callback must advance a simulation and return simulated evidence.
+        This method does not issue actuator commands and rejects non-simulation
+        measurements through the normal acceptance path.
+        """
+        decision = self.observe(event)
+        while decision.state is RecoveryState.PROBE_REQUESTED:
+            request = decision.probe_request or self._pending
+            if request is None:
+                self.state = RecoveryState.HUMAN_REVIEW_REQUIRED
+                return RecoveryDecision(
+                    state=self.state,
+                    reason="recovery state requested a probe but no request was available",
+                    memory_status=MemoryStatus.STALE,
+                )
+            try:
+                measurement = probe_provider(request)
+            except Exception as exc:
+                self.state = RecoveryState.HUMAN_REVIEW_REQUIRED
+                self._pending = None
+                return RecoveryDecision(
+                    state=self.state,
+                    reason=f"simulated probe provider failed: {type(exc).__name__}",
+                    memory_status=MemoryStatus.STALE,
+                )
+            if not isinstance(measurement, ProbeMeasurement):
+                self.state = RecoveryState.HUMAN_REVIEW_REQUIRED
+                self._pending = None
+                return RecoveryDecision(
+                    state=self.state,
+                    reason="probe provider returned an unsupported result type",
+                    memory_status=MemoryStatus.STALE,
+                )
+            decision = self.accept_probe(measurement)
+        return decision
 
     @property
     def pending_probe(self) -> ProbeRequest | None:
