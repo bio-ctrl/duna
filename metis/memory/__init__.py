@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import Enum
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -68,8 +69,10 @@ class PhysicalMemoryStore:
     ) -> PhysicalEstimateRecord:
         if not object_id.strip() or not parameter.strip() or not unit.strip():
             raise ValueError("object_id, parameter, and unit must be non-empty")
-        if standard_deviation < 0:
-            raise ValueError("standard_deviation must be non-negative")
+        if not math.isfinite(float(value)):
+            raise ValueError("value must be finite")
+        if not math.isfinite(float(standard_deviation)) or standard_deviation < 0:
+            raise ValueError("standard_deviation must be finite and non-negative")
         evidence_ids = tuple(evidence_episode_ids)
         if not evidence_ids:
             raise ValueError("at least one evidence episode ID is required")
@@ -200,6 +203,11 @@ class ResidualChangeMonitor:
     ) -> ChangeAssessment:
         if predicted_std < 0 or observation_std < 0:
             raise ValueError("standard deviations must be non-negative")
+        numeric_values = (
+            predicted_value, observed_value, predicted_std, observation_std
+        )
+        if not all(math.isfinite(float(value)) for value in numeric_values):
+            raise ValueError("change assessment inputs must be finite")
         residual = float(observed_value) - float(predicted_value)
         combined_std = max(
             (predicted_std**2 + observation_std**2) ** 0.5,
