@@ -19,6 +19,7 @@ def test_memory_round_trip_preserves_versions_and_provenance(tmp_path):
         status=MemoryStatus.CURRENT,
         created_at_utc="2026-12-16T12:00:00+00:00",
     )
+    store.set_latest_status("cube-01", "mass", MemoryStatus.STALE)
     second = store.add_estimate(
         object_id="cube-01",
         parameter="mass",
@@ -36,6 +37,8 @@ def test_memory_round_trip_preserves_versions_and_provenance(tmp_path):
     assert loaded.latest("cube-01", "mass") == second
     assert [record.version for record in loaded.history("cube-01", "mass")] == [1, 2]
     assert loaded.history("cube-01", "mass")[0].evidence_episode_ids == ("episode-001",)
+    assert loaded.history("cube-01", "mass")[0].status == MemoryStatus.STALE
+    assert loaded.history("cube-01", "mass")[1].status == MemoryStatus.CURRENT
     assert json.loads(path.read_text())["schema_version"] == 1
     assert first.version == 1
 
