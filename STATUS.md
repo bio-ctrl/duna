@@ -632,3 +632,12 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - Both repeated-session MuJoCo benchmark commands (standard and high-noise) completed successfully and their artifacts were uploaded by the workflow.
 - The separate robotics job also completed its dependency installation and full 61-test suite successfully; robosuite environment smoke and the gated Panda manipulation evaluation were still running when this entry was written.
 - This entry records the checks that have completed only. The complete two-job workflow is not yet marked successful, and no physical-hardware validation is claimed.
+
+
+### 2026-12-17 — FULL FURE CI VALIDATION GATE PASSED
+- GitHub Actions run [50175462138](https://github.com/bio-ctrl/fure-robotics/actions/runs/50175462138) completed with overall conclusion `success` on commit `ff240a9d539d3e95a77758231ba2d975d9eb1127`.
+- Core job: package install PASS; `python -m compileall -q fure experiments tests` PASS; `ruff check fure experiments tests` PASS; `pytest` PASS with 61 tests; standard and high-noise repeated-session MuJoCo benchmarks PASS; benchmark artifacts uploaded.
+- Robotics job: robotics dependency install PASS; full unit test suite PASS; robosuite environment smoke PASS; Panda gentle-touch calibration and gated held-out evaluation completed successfully; manipulation artifact uploaded.
+- Both jobs completed successfully. This is simulation / CI evidence only; it is not physical-hardware validation.
+- The validated Python package, tests, and workflow were unchanged by the subsequent documentation and STATUS-only commits. A second workflow run against the latest branch head is in progress as a final head-level confirmation.
+- PR #5 remains open against `main`; no merge has been performed.
