@@ -47,7 +47,7 @@ jobs:
         run: pytest -q
       - name: Run robosuite environment smoke scenarios
         run: python experiments/robosuite_smoke.py
-      - name: Run Panda constrained-grip calibration and held-out evaluation
+      - name: Run Panda gentle-touch calibration then gated held-out evaluation
         run: python experiments/robosuite_manipulation_showdown.py --calibration-and-evaluation --output artifacts/manipulation_showdown.json
       - name: Upload manipulation showdown results
         uses: actions/upload-artifact@v4
