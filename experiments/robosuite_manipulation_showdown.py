@@ -1,14 +1,14 @@
-"""Panda-only, simulation-only constrained-grip Lift comparison for Duna.
+"""Panda-only, simulation-only gentle-touch Lift feasibility experiment.
 
-Matched Baseline and Duna trials grasp the same seeded Lift cube, begin a
-common ascent, and receive a 4x payload / low-friction / gripper-effort-limit
-intervention at the 40 mm lift checkpoint. Duna monitors relative slip and
-finger-pad contact-wrench utilization, then may request one bounded simulated
-probe and replan the remaining lift.
+Matched Baseline and Duna trials use a 0.15 kg cube, candidate sliding
+friction coefficients, and a symmetric per-finger actuator-model cap. The
+intervention is applied while the cube remains table-supported, before lift.
+Duna probes contact, rejects insufficient pre-lift margin, and can execute a
+bounded simulated set-down if grip margin degrades during ascent.
 
-The force-ratio estimate is a MuJoCo contact-wrench proxy, not a calibrated
-material coefficient or physical force/torque sensor measurement. No physical
-robot driver or hardware actuation path exists.
+Contact-wrench and friction calculations are simulator proxies, not calibrated
+physical sensor measurements or hardware safety limits. No physical robot
+is connected; actuation_authorized is always False.
 """
 from __future__ import annotations
 
@@ -45,18 +45,23 @@ from duna.recovery.loop import (
 ROBOTS = ("Panda",)
 METHODS = ("Baseline", "Duna")
 DEFAULT_SEEDS = (11, 23, 37)
-CALIBRATION_SEEDS = (311, 313, 317)
-CANDIDATE_FORCE_CAPS_N = (14.0, 12.0, 10.0)
-MASS_MULTIPLIER = 4.0
+CALIBRATION_SEEDS = (401, 409, 419)
+CANDIDATE_FRICTIONS = (0.12, 0.11, 0.10)
+MASS_MULTIPLIER = 3.0
 NOMINAL_CUBE_MASS_KG = 0.05
-EXPECTED_PERTURBED_MASS_KG = 0.20
-PERTURBATION_CHECKPOINT_M = 0.04
+EXPECTED_PERTURBED_MASS_KG = 0.15
+PERTURBATION_CHECKPOINT_M = 0.0
 PERTURBATION_CHECKPOINT_TOLERANCE_M = 0.005
 PROBE_EFFORT_FRACTION = 0.05
 PROBE_DURATION_S = 0.10
 PROBE_STEP_M = 0.0
-FRICTION_AFTER = 0.08
+FRICTION_AFTER = 0.12
 GRIPPER_FORCE_CAP_N = 14.0
+MIN_STATIC_GRIP_MARGIN_RATIO = 1.5
+MIN_DYNAMIC_GRIP_MARGIN_RATIO = 1.5
+SETDOWN_ACTION_FRACTION = 0.05
+SETDOWN_MAX_STEPS = 100
+GRAVITY_M_S2 = 9.81
 SLIP_TRIGGER_M = 0.001
 PROBE_SLIP_ENVELOPE_M = 0.003
 RECOVERY_ABORT_SLIP_M = 0.003
@@ -145,6 +150,45 @@ def _set_cube_surface_friction(
     model.geom_priority[geom_ids] = int(np.max(model.geom_priority) + 1)
     env.sim.forward()
     return float(np.mean(original)), original_priorities.tolist()
+
+
+def _cube_table_support_state(
+    env: Any,
+    cube_body_id: int,
+    cube_position: np.ndarray,
+) -> dict[str, Any]:
+    """Verify table support using live contact and cube-bottom/table-height checks."""
+    model = env.sim.model._model
+    cube_geom_names = set(str(name) for name in env.cube.contact_geoms)
+    cube_geom_ids = [
+        index for index in range(int(model.ngeom))
+        if str(model.geom(index).name) in cube_geom_names
+    ]
+    if not cube_geom_ids:
+        cube_geom_ids = [
+            index for index in range(int(model.ngeom))
+            if int(model.geom_bodyid[index]) == int(cube_body_id)
+        ]
+    if not cube_geom_ids or not hasattr(env, "table_offset"):
+        return {"verified": False, "table_contact": False, "reason": "support metadata unavailable"}
+    half_height = max(float(model.geom_size[index, 2]) for index in cube_geom_ids)
+    table_top_z = float(env.table_offset[2])
+    cube_bottom_z = float(np.asarray(cube_position, dtype=float)[2] - half_height)
+    pairs = _cube_contact_pairs(env, cube_body_id)
+    table_contact = any(
+        "table" in pair["geom1"].lower() or "table" in pair["geom2"].lower()
+        for pair in pairs
+    )
+    near_surface = abs(cube_bottom_z - table_top_z) <= 0.006
+    return {
+        "verified": bool(table_contact and near_surface),
+        "table_contact": bool(table_contact),
+        "cube_bottom_z_m": cube_bottom_z,
+        "table_top_z_m": table_top_z,
+        "cube_half_height_m": half_height,
+        "contact_pairs": pairs,
+        "reason": None if table_contact and near_surface else "table contact or height check failed",
+    }
 
 
 def _cube_contact_friction_records(
@@ -374,6 +418,7 @@ def run_trial(
     seed: int,
     *,
     gripper_force_cap_n: float = GRIPPER_FORCE_CAP_N,
+    cube_sliding_friction: float = FRICTION_AFTER,
 ) -> dict[str, Any]:
     """Run one seeded, closed-loop grasp / perturb / lift trial."""
     import robosuite
@@ -383,6 +428,20 @@ def run_trial(
     total_steps = 0
     peak_contact_force = 0.0
     peak_cube_contact_force = 0.0
+    post_perturbation_eef_z_history: list[float] = []
+    post_perturbation_cube_z_history: list[float] = []
+    current_upward_eef_acceleration_m_s2 = 0.0
+    current_upward_cube_acceleration_m_s2 = 0.0
+    peak_upward_eef_acceleration_m_s2 = 0.0
+    peak_upward_cube_acceleration_m_s2 = 0.0
+    peak_friction_support_bound_n = 0.0
+    minimum_grip_margin_ratio_observed: float | None = None
+    probe_grip_margin_ratio: float | None = None
+    prelift_rejected_table_supported = False
+    table_support_verified = False
+    setdown_requested = False
+    setdown_success = False
+    safety_reflex_state = "NOT_TRIGGERED"
     max_slip = 0.0
     max_slip_after_perturbation = 0.0
     probe_max_slip_m = 0.0
@@ -438,9 +497,36 @@ def run_trial(
 
     def step(action: np.ndarray) -> None:
         nonlocal observation, total_steps, peak_contact_force, peak_cube_contact_force
+        nonlocal current_upward_eef_acceleration_m_s2, current_upward_cube_acceleration_m_s2
+        nonlocal peak_upward_eef_acceleration_m_s2, peak_upward_cube_acceleration_m_s2
         result = env.step(action)
         observation = result[0]
         total_steps += 1
+        if perturbation_applied:
+            eef_z = float(np.asarray(observation["robot0_eef_pos"], dtype=float)[2])
+            cube_z = float(np.asarray(observation["cube_pos"], dtype=float)[2])
+            post_perturbation_eef_z_history.append(eef_z)
+            post_perturbation_cube_z_history.append(cube_z)
+            if len(post_perturbation_eef_z_history) >= 3:
+                dt = 1.0 / 20.0
+                current_upward_eef_acceleration_m_s2 = (
+                    post_perturbation_eef_z_history[-1]
+                    - 2.0 * post_perturbation_eef_z_history[-2]
+                    + post_perturbation_eef_z_history[-3]
+                ) / (dt * dt)
+                current_upward_cube_acceleration_m_s2 = (
+                    post_perturbation_cube_z_history[-1]
+                    - 2.0 * post_perturbation_cube_z_history[-2]
+                    + post_perturbation_cube_z_history[-3]
+                ) / (dt * dt)
+                peak_upward_eef_acceleration_m_s2 = max(
+                    peak_upward_eef_acceleration_m_s2,
+                    current_upward_eef_acceleration_m_s2, 0.0,
+                )
+                peak_upward_cube_acceleration_m_s2 = max(
+                    peak_upward_cube_acceleration_m_s2,
+                    current_upward_cube_acceleration_m_s2, 0.0,
+                )
         all_peak, cube_peak = _contact_force_peaks(env, int(env.cube_body_id))
         peak_contact_force = max(peak_contact_force, all_peak)
         peak_cube_contact_force = max(peak_cube_contact_force, cube_peak)
@@ -609,12 +695,46 @@ def run_trial(
 
 
             def record_recovery_step(stage: str, action: np.ndarray) -> dict[str, Any]:
+                nonlocal peak_friction_support_bound_n, minimum_grip_margin_ratio_observed
                 slip_now = update_slip()
                 diagnostics = _panda_gripper_contact_diagnostics(
-                    env,
-                    int(env.cube_body_id),
-                    gripper_force_cap_actuator_names,
+                    env, int(env.cube_body_id), gripper_force_cap_actuator_names,
                 )
+                friction_records = _cube_contact_friction_records(env, int(env.cube_body_id))
+                pad_friction = [
+                    float(item["effective_sliding_friction"])
+                    for item in friction_records
+                    if "finger" in (item["geom1"] + item["geom2"]).lower()
+                    and "pad" in (item["geom1"] + item["geom2"]).lower()
+                ]
+                effective_pad_friction = min(pad_friction) if pad_friction else None
+                pad_normal_force = float(diagnostics["total_fingerpad_normal_force"])
+                friction_support_bound = (
+                    effective_pad_friction * pad_normal_force
+                    if effective_pad_friction is not None else None
+                )
+                trial_mass = float(mass_after or EXPECTED_PERTURBED_MASS_KG)
+                gravity_load = trial_mass * GRAVITY_M_S2
+                static_margin_ratio = (
+                    friction_support_bound / gravity_load
+                    if friction_support_bound is not None and gravity_load > 0 else None
+                )
+                upward_demand = trial_mass * (
+                    GRAVITY_M_S2 + max(0.0, current_upward_eef_acceleration_m_s2)
+                )
+                dynamic_margin_ratio = (
+                    friction_support_bound / upward_demand
+                    if friction_support_bound is not None and upward_demand > 0 else None
+                )
+                if friction_support_bound is not None:
+                    peak_friction_support_bound_n = max(
+                        peak_friction_support_bound_n, friction_support_bound
+                    )
+                if static_margin_ratio is not None and np.isfinite(static_margin_ratio):
+                    minimum_grip_margin_ratio_observed = (
+                        static_margin_ratio if minimum_grip_margin_ratio_observed is None
+                        else min(minimum_grip_margin_ratio_observed, static_margin_ratio)
+                    )
                 row = {
                     "step": len(post_perturbation_timeline) + 1,
                     "elapsed_since_intervention_s": (
@@ -625,6 +745,14 @@ def run_trial(
                     "slip_since_intervention_mm": slip_now * 1000.0,
                     "arm_action_xyz": np.asarray(action[:3], dtype=float).tolist(),
                     "gripper_command": float(action[6]),
+                    "effective_fingerpad_sliding_friction": effective_pad_friction,
+                    "friction_support_bound_n": friction_support_bound,
+                    "gravity_load_n": gravity_load,
+                    "upward_eef_acceleration_m_s2": current_upward_eef_acceleration_m_s2,
+                    "upward_cube_acceleration_m_s2": current_upward_cube_acceleration_m_s2,
+                    "upward_demand_n": upward_demand,
+                    "static_grip_margin_ratio": static_margin_ratio,
+                    "dynamic_grip_margin_ratio": dynamic_margin_ratio,
                     **diagnostics,
                 }
                 post_perturbation_timeline.append(row)
@@ -680,9 +808,9 @@ def run_trial(
                 env.sim.forward()
 
                 friction_before, cube_geom_priority_before = _set_cube_surface_friction(
-                    env, FRICTION_AFTER
+                    env, cube_sliding_friction
                 )
-                friction_after = FRICTION_AFTER
+                friction_after = float(cube_sliding_friction)
                 friction_perturbation_applied = True
 
                 # The matched actuator force cap was applied before approach
@@ -778,7 +906,7 @@ def run_trial(
                 def contact_residual_probe(request: Any) -> ProbeMeasurement:
                     nonlocal recovery_steps, recovery_probe_calls
                     nonlocal memory_status_during_probe, probe_safety_envelope_clear
-                    nonlocal probe_max_slip_m
+                    nonlocal probe_max_slip_m, probe_grip_margin_ratio
                     recovery_probe_calls += 1
                     probe_prior = memory.latest(object_id, "contact_friction_utilization")
                     memory_status_during_probe = (
@@ -810,6 +938,12 @@ def run_trial(
                             probe_contact_continuity
                             and bool(trace_row["both_fingerpads_contacting_cube"])
                         )
+                        trace_margin = trace_row.get("static_grip_margin_ratio")
+                        if trace_margin is not None:
+                            probe_grip_margin_ratio = (
+                                float(trace_margin) if probe_grip_margin_ratio is None
+                                else min(probe_grip_margin_ratio, float(trace_margin))
+                            )
                         residual = _gripper_cube_friction_proxy(env, body_id)
                         if residual is not None and np.isfinite(residual) and residual > 0:
                             # Convert the measured tangential/normal contact
