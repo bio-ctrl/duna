@@ -172,3 +172,20 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - This does not prove the Colab runtime failed; it means the executed Experiment 2 outputs have not been saved into the repository copy inspected. Possible cause: the Colab tab was not refreshed to the latest committed notebook or its executed state was not saved back to GitHub.
 - Experiment 2 remains IMPLEMENTED / EXECUTION UNVERIFIED. Do not infer results from the code alone.
 - Next action: open the current `main` notebook URL, confirm cells 12 and 13 execute (including the printed summary and plot), then save the executed notebook back to GitHub and re-check the committed file.
+
+
+### 2026-12-16 — METIS EXPERIMENT 2 EXECUTED AND SAVED: GAUSSIAN POSITION-NOISE SWEEP
+- Re-fetched the current `main` notebook after the prior execution check. The prior ledger entry correctly described the older repository snapshot; it is superseded by this entry.
+- Current notebook cells 12 and 13 have execution counts 29 and 30. The summary cell contains a printed results table and invalid-estimate count; the plotting cell contains a saved two-panel figure.
+- Configuration: 4 position-noise standard deviations (0, 1e-6, 1e-5, 5e-5 m); 30 trials per noise level for each of two cube masses; fixed seed 20261216. Total: 240 trials.
+- All 240 trials produced valid positive fitted accelerations; invalid estimates: 0 / 240.
+- Saved median / 90th-percentile absolute relative mass error:
+  - 0 m noise — heavy cube: approximately 0% / 0%; light cube: approximately 0% / 0% (floating-point residuals only).
+  - 1e-6 m noise — heavy: 0.1175% / 0.2321%; light: 0.000662% / 0.001118%.
+  - 1e-5 m noise — heavy: 1.5773% / 2.7791%; light: 0.005380% / 0.013694%.
+  - 5e-5 m noise — heavy: 7.5982% / 14.7771%; light: 0.023199% / 0.051792%.
+- Interpretation: under this particular synthetic Gaussian position-noise model and fixed known-force setup, the heavier cube's estimate is substantially more sensitive to the same absolute position noise. The experiment demonstrates sensitivity in this simulator configuration, not general robustness.
+- Limitations remain: idealized gravity-free/contact-free dynamics; known applied force; synthetic independent Gaussian position noise rather than calibrated camera/encoder/tactile sensor noise; no vision pipeline, friction/contact, hardware, cross-robot transfer, or end-to-end latency measurement. Do not claim the 50 ms target is met.
+- The plotting cell emitted a Matplotlib deprecation warning: `boxplot(labels=...)` is renamed to `tick_labels` in Matplotlib 3.9. It did not prevent the saved plot output. Clean this warning in a later notebook maintenance pass.
+- Evidence status: Experiment 2 EXECUTED / OUTPUTS SAVED in the current GitHub notebook. M4 remains PARTIALLY EXECUTED / IN PROGRESS; M5 and later milestones remain not started.
+- Next engineering step: replace the simple position-noise-only test with a controlled dynamics perturbation (first friction/contact), retain repeated trials and failure counts, and compare estimation error without using simulator ground truth as estimator input.
