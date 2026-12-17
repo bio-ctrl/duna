@@ -68,7 +68,7 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 
 **Planning tracker:** 3/7 complete (42.9%).  
 **Technical validation:** 0 validated milestones claimed.  
-**Current next action:** begin the METIS Physical Memory Engine research track: complete the prior-art review, then implement provenance-tracked physical memory and change detection in simulation. Do not claim real-robot performance.
+**Current next action:** execute the 30-day build and funding-readiness sprint, targeting a reproducible Physical Memory Engine v0 and evidence package by 2027-01-15. Funding is not guaranteed; adult/professional involvement is required for legal or financing actions.
 
 ## 5. Proposed next research direction — Physical Memory Engine
 
@@ -77,6 +77,12 @@ A new research specification is recorded in [docs/PHYSICAL_MEMORY_ENGINE.md](doc
 **Core hypothesis:** provenance-tracked physical memory with change monitoring can reduce repeat-interaction cost while avoiding blind reuse of stale physical estimates. This is a hypothesis, not an established novelty claim or demonstrated capability.
 
 **Target schedule:** 12 weeks, 2026-12-17 through 2027-03-10. The exit criteria are a documented prior-art review, tested memory layer, repeated-session MuJoCo benchmark, change-detection evaluation, fair baseline comparison, and reproducible demo. Full details and decision gates are in the specification.
+
+## 5. Accelerated execution plan — 30-day build and funding readiness
+
+The 12-week research schedule in `docs/PHYSICAL_MEMORY_ENGINE.md` remains the longer technical programme. It is no longer the gating timeline for preparing the company. The accelerated plan is recorded in [`docs/30_DAY_BUILD_AND_FUNDING_SPRINT.md`](docs/30_DAY_BUILD_AND_FUNDING_SPRINT.md), targeting a prototype and evidence package by **2027-01-15**.
+
+The sprint runs technical development and funding readiness in parallel. The technical target is a narrow, reproducible Physical Memory Engine v0—not a complete robot brain or a claim of sentience. The funding-readiness target is a truthful deck, demo, prior-art review, milestone budget, and mentor/research-partner outreach preparation. It does not guarantee financing.
 
 ## 5. Dated execution ledger
 
@@ -209,3 +215,14 @@ A new research specification is recorded in [docs/PHYSICAL_MEMORY_ENGINE.md](doc
 - Set a 12-week target schedule (2026-12-17 to 2027-03-10) for prior-art review, memory implementation, repeated-session MuJoCo benchmark, change detection, baseline comparison, and reproducible demo. These are targets, not guarantees.
 - No new algorithm, implementation, novelty, real-robot performance, 50 ms latency, customer demand, or commercial advantage is claimed by this specification.
 - Next action: complete the prior-art review before implementing the memory engine; if the review shows the proposed gap is already adequately solved, revise the direction rather than claiming novelty.
+
+
+### 2026-12-16 — FOUNDER DIRECTIVE: ACCELERATE TECHNICAL PROOF AND FUNDING READINESS
+- Founder rejected the March 2027 timing as too slow for funding objectives.
+- Reframed the execution plan: technical prototype development and funding-readiness preparation must run in parallel; the longer research programme must not delay initial evidence-backed conversations.
+- Added docs/30_DAY_BUILD_AND_FUNDING_SPRINT.md with a 30-day target window from 2026-12-17 through 2027-01-15.
+- Technical target: a narrow, reproducible Physical Memory Engine v0 with versioned evidence-linked estimates, repeated-session simulation, stale-model detection, and fair comparisons against cold-start and blind-memory baselines.
+- Funding-readiness target: a one-page thesis, 8–10 slide deck, technical demo, prior-art comparison, milestone-based use-of-funds plan, risk register, and preparation for mentor/research-partner/potential-funder conversations.
+- January 15 is a readiness review target, not a promise of financing. No funding, investor interest, valuation, customer demand, or commercial traction is claimed.
+- Legal formation, securities, solicitation, contracts, and financial commitments require parent/guardian involvement and qualified professional advice because the founder is under 18.
+- Next action: start the prior-art and competitor gap review on December 17, then implement the smallest testable memory engine. Daily progress must produce a committed artifact, measured result, or explicit blocker.
