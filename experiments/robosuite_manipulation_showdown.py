@@ -34,6 +34,8 @@ from duna.benchmarks.manipulation_showdown import (
     utilization_adjusted_lift_fraction,
     contact_ratio_change_is_spike,
     slew_limit_normalized_action,
+    coulomb_grip_margin_ratio,
+    upward_acceleration_boundary_m_s2,
 )
 from duna.recovery.loop import (
     ProbeMeasurement,
@@ -716,8 +718,10 @@ def run_trial(
                 trial_mass = float(mass_after or EXPECTED_PERTURBED_MASS_KG)
                 gravity_load = trial_mass * GRAVITY_M_S2
                 static_margin_ratio = (
-                    friction_support_bound / gravity_load
-                    if friction_support_bound is not None and gravity_load > 0 else None
+                    coulomb_grip_margin_ratio(
+                        trial_mass, effective_pad_friction, pad_normal_force
+                    )
+                    if effective_pad_friction is not None else None
                 )
                 upward_demand = trial_mass * (
                     GRAVITY_M_S2 + max(0.0, current_upward_eef_acceleration_m_s2)
@@ -725,6 +729,12 @@ def run_trial(
                 dynamic_margin_ratio = (
                     friction_support_bound / upward_demand
                     if friction_support_bound is not None and upward_demand > 0 else None
+                )
+                acceleration_boundary = (
+                    upward_acceleration_boundary_m_s2(
+                        trial_mass, effective_pad_friction, pad_normal_force
+                    )
+                    if effective_pad_friction is not None else None
                 )
                 if friction_support_bound is not None:
                     peak_friction_support_bound_n = max(
@@ -751,6 +761,7 @@ def run_trial(
                     "upward_eef_acceleration_m_s2": current_upward_eef_acceleration_m_s2,
                     "upward_cube_acceleration_m_s2": current_upward_cube_acceleration_m_s2,
                     "upward_demand_n": upward_demand,
+                    "upward_acceleration_boundary_m_s2": acceleration_boundary,
                     "static_grip_margin_ratio": static_margin_ratio,
                     "dynamic_grip_margin_ratio": dynamic_margin_ratio,
                     **diagnostics,
@@ -1228,7 +1239,7 @@ def run_trial(
                     cube_half_height = max(
                         float(model.geom_size[index, 2]) for index in cube_geom_ids
                     )
-                    target_cube_center_z = table_top_z + cube_half_height + 0.001
+                    target_cube_center_z = table_top_z + cube_half_height
                     for _ in range(SETDOWN_MAX_STEPS):
                         cube_now = np.asarray(observation["cube_pos"], dtype=float)
                         support_state = _cube_table_support_state(
