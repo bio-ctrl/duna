@@ -746,6 +746,11 @@ def run_trial(
                 friction_utilization_at_event = (
                     1.0 / max(float(friction_proxy_at_event), 1e-6)
                 )
+                contact_ratio_spike_detected = contact_ratio_change_is_spike(
+                    float(friction_proxy_before),
+                    float(friction_proxy_at_event),
+                    relative_threshold=CONTACT_RATIO_CHANGE_TRIGGER,
+                )
                 event = RecoveryEvent(
                     object_id=object_id,
                     parameter="contact_friction_utilization",
@@ -757,18 +762,21 @@ def run_trial(
                         0.01,
                     ),
                     slip_detected=max_slip_after_perturbation >= SLIP_TRIGGER_M,
+                    contact_spike_detected=contact_ratio_spike_detected,
                     source="simulation",
                 )
 
                 def contact_residual_probe(request: Any) -> ProbeMeasurement:
                     nonlocal recovery_steps, recovery_probe_calls
                     nonlocal memory_status_during_probe, probe_safety_envelope_clear
+                    nonlocal probe_max_slip_m
                     recovery_probe_calls += 1
                     probe_prior = memory.latest(object_id, "contact_friction_utilization")
                     memory_status_during_probe = (
                         probe_prior.status.value if probe_prior is not None else "MISSING"
                     )
                     samples: list[float] = []
+                    probe_contact_continuity = True
                     probe_steps = max(1, int(round(request.duration_s * 20)))
                     for probe_index in range(probe_steps):
                         eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
@@ -777,13 +785,22 @@ def run_trial(
                         probe_target = current_pad_center + np.array(
                             [0.0, 0.0, PROBE_STEP_M * (probe_index + 1)]
                         )
-                        step(_position_action(
+                        probe_action = _position_action(
                             env, observation, probe_target,
                             gripper_command=GRIPPER_CLOSE_COMMAND,
                             max_action_fraction=PROBE_EFFORT_FRACTION,
-                        ))
+                        )
+                        step(probe_action)
                         recovery_steps += 1
-                        update_slip()
+                        trace_row = record_recovery_step("probe", probe_action)
+                        probe_max_slip_m = max(
+                            probe_max_slip_m,
+                            float(trace_row["slip_since_intervention_m"]),
+                        )
+                        probe_contact_continuity = (
+                            probe_contact_continuity
+                            and bool(trace_row["both_fingerpads_contacting_cube"])
+                        )
                         residual = _gripper_cube_friction_proxy(env, body_id)
                         if residual is not None and np.isfinite(residual) and residual > 0:
                             # Convert the measured tangential/normal contact
@@ -799,13 +816,12 @@ def run_trial(
                         # evidence; do not substitute MuJoCo model ground truth.
                         estimate = 0.0
                         estimate_std = 1.0
-                    # Accept the simulated probe only while finger-pad contact
-                    # remains observable, samples are finite, and relative slip
-                    # stays within a declared 3x-trigger envelope.
+                    # Require both pads, finite samples, and <=3 mm drift.
                     probe_safety_envelope_clear = bool(
                         samples
                         and all(np.isfinite(value) for value in samples)
-                        and max_slip_after_perturbation <= 3.0 * SLIP_TRIGGER_M
+                        and probe_contact_continuity
+                        and probe_max_slip_m <= PROBE_SLIP_ENVELOPE_M
                     )
                     return ProbeMeasurement(
                         value=estimate,
@@ -818,6 +834,8 @@ def run_trial(
                             "measurement_source": "inverse of sampled finger-pad/cube MuJoCo tangential/normal contact-wrench ratio",
                             "pre_intervention_contact_force_ratio": float(friction_proxy_before),
                             "sample_count": len(samples),
+                            "probe_max_slip_m": float(probe_max_slip_m),
+                            "probe_slip_envelope_m": PROBE_SLIP_ENVELOPE_M,
                         },
                         safety_envelope_clear=bool(probe_safety_envelope_clear),
                         source="simulation",
@@ -848,6 +866,58 @@ def run_trial(
                         "Duna contact-residual recovery did not establish CURRENT memory: "
                         + recovery_decision.reason
                     )
+
+                if recovery_decision.state is RecoveryState.READY_FOR_REPLAN:
+                    # Stabilize in place after CURRENT evidence: preserve the
+                    # existing +1.0 close target and the configured <=14 N
+                    # actuator budget without requesting additional lift.
+                    stabilization_ok = True
+                    stabilization_steps_required = int(
+                        round(GRIP_STABILIZATION_DURATION_S * 20)
+                    )
+                    for _ in range(stabilization_steps_required):
+                        eef_now = np.asarray(
+                            observation["robot0_eef_pos"], dtype=float
+                        )
+                        _, live_pad_offset = gripper_fingerpad_center_offset(
+                            env, eef_now
+                        )
+                        current_pad_center = eef_now + live_pad_offset
+                        hold_action = _position_action(
+                            env,
+                            observation,
+                            current_pad_center,
+                            gripper_command=GRIPPER_CLOSE_COMMAND,
+                            max_action_fraction=0.0,
+                        )
+                        step(hold_action)
+                        stabilization_steps += 1
+                        trace_row = record_recovery_step(
+                            "post_probe_grip_stabilization",
+                            hold_action,
+                        )
+                        if (
+                            float(trace_row["slip_since_intervention_m"])
+                            >= SLIP_TRIGGER_M
+                            or not trace_row["both_fingerpads_contacting_cube"]
+                        ):
+                            stabilization_ok = False
+                            lift_aborted_reason = (
+                                "post-probe stabilization failed: slip reached "
+                                "1 mm or a fingerpad lost cube contact"
+                            )
+                            break
+                    stabilization_success = stabilization_ok
+                    if not stabilization_ok:
+                        memory.set_latest_status(
+                            object_id,
+                            "contact_friction_utilization",
+                            MemoryStatus.STALE,
+                        )
+                        memory.save()
+                        memory_status_after = MemoryStatus.STALE.value
+                        recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                        failure_reason = lift_aborted_reason
 
             if perturbation_applied and (method == "Baseline" or recovery_state in {
                 RecoveryState.READY.value,
