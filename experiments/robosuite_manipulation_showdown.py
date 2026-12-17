@@ -1010,12 +1010,31 @@ def run_calibration_and_evaluation(
             selected_calibration_rows = candidate_rows
             break
 
-    evaluation: dict[str, Any] | None = None
+    # If calibration finds no passing configuration, still execute a
+    # diagnostic held-out comparison at the predeclared primary candidate
+    # (the first cap in the sweep). This is not a confirmatory baseline-break
+    # result and must remain explicitly labelled as such.
+    evaluation_is_confirmatory = selected_force_cap_n is not None
+    evaluation_force_cap_n = (
+        selected_force_cap_n
+        if selected_force_cap_n is not None
+        else float(force_caps_n[0])
+    )
+    evaluation = run_benchmark(
+        len(evaluation_seeds),
+        force_cap_n=evaluation_force_cap_n,
+        seeds=evaluation_seeds,
+    )
     evaluation_skip_reason: str | None = None
-    if selected_force_cap_n is not None:
-        evaluation = run_benchmark(len(evaluation_seeds), force_cap_n=selected_force_cap_n, seeds=evaluation_seeds)
-    else:
-        evaluation_skip_reason = "no candidate force cap met the predeclared calibration gate; held-out evaluation was not run"
+    evaluation_note = (
+        "Calibration passed; held-out evaluation uses the selected calibrated cap."
+        if evaluation_is_confirmatory
+        else (
+            "Calibration did not meet the baseline-break/recovery gate. "
+            "This held-out run uses the predeclared primary cap only as a "
+            "diagnostic comparison and is not confirmatory evidence."
+        )
+    )
 
     return {
         "benchmark": "Duna Robotics Panda constrained-grip calibration and held-out evaluation",
@@ -1025,11 +1044,15 @@ def run_calibration_and_evaluation(
             "evaluation_seeds_reserved": list(evaluation_seeds),
             "candidate_force_caps_n": [float(cap) for cap in force_caps_n],
             "selection_rule": "select first force cap where Baseline succeeds in at most 1/N trials and Duna succeeds in N/N with READY_FOR_REPLAN, CURRENT memory, exactly one probe, perturbation applied, and actuation_authorized=False",
+            "baseline_break_gate_met": selected_force_cap_n is not None,
             "selected_force_cap_n": selected_force_cap_n,
             "candidates": calibration_candidates,
             "selected_candidate_trials": selected_calibration_rows,
         },
         "evaluation": evaluation,
+        "evaluation_force_cap_n": evaluation_force_cap_n,
+        "evaluation_is_confirmatory": evaluation_is_confirmatory,
+        "evaluation_note": evaluation_note,
         "evaluation_skip_reason": evaluation_skip_reason,
         "actuation_authorized": False,
         "simulation_only": True,
@@ -1063,6 +1086,8 @@ def main() -> None:
         "trial_count": trial_count,
         "aggregates": aggregates,
         "selected_force_cap_n": result["calibration"]["selected_force_cap_n"] if args.calibration_and_evaluation else args.force_cap_n,
+        "evaluation_force_cap_n": result.get("evaluation_force_cap_n") if args.calibration_and_evaluation else args.force_cap_n,
+        "evaluation_is_confirmatory": result.get("evaluation_is_confirmatory") if args.calibration_and_evaluation else None,
         "evaluation_skip_reason": result.get("evaluation_skip_reason") if args.calibration_and_evaluation else None,
         "simulation_only": True,
         "actuation_authorized": False,
