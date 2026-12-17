@@ -14,7 +14,7 @@ METIS is developing a hardware-agnostic software kernel intended to help robots 
 4. Read [Open-source acceleration plan](docs/OPEN_SOURCE_ACCELERATION_PLAN.md) for the selected robotics stack and license gates.
 5. Read [Physical Memory Engine specification](docs/PHYSICAL_MEMORY_ENGINE.md).
 6. Read [Research hypotheses](docs/RESEARCH_HYPOTHESES.md).
-7. Read the [latest v0.3 benchmark report](experiments/REPEATED_SESSION_V0_3_REPORT.md) and [raw results](experiments/REPEATED_SESSION_V0_3_RESULTS.json).
+7. Read the [PME v0.4 adaptive-probe and recovery report](docs/PME_V0_4_ADAPTIVE_PROBE_AND_RECOVERY.md) and [machine-readable results](experiments/PME_V0_4_RESULTS.json).
 8. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb).
 
 ## First experiment
@@ -27,9 +27,9 @@ The first notebook is designed to establish a reproducible simulation and baseli
 
 - `STATUS.md` — living master status and append-only dated ledger.
 - `docs/` — company thesis, architecture, competitive review plan, hypotheses, protocol, and business model.
-- `metis/` — Python package for physical inference, versioned physical memory, residual change monitoring, benchmark runners, and optional robotics adapters.
+- `metis/` — Python package for physical inference, versioned physical memory, adaptive probe design, simulation recovery planning, contact/friction surrogates, benchmark runners, and optional robotics adapters.
 - `simulation/` — MuJoCo model and scenario definitions.
-- `experiments/` — repeatable benchmark runners, versioned result files, robosuite smoke test, and experiment protocols.
+- `experiments/` — repeatable benchmark runners, versioned result files, two-embodiment robosuite smoke test, and experiment protocols.
 - `notebooks/` — Google Colab entry point.
 - `tests/` — automated tests, including persistence, benchmark, and robosuite adapter tests.
 - `.github/workflows/` — tests, repeated-session benchmarks at two noise levels, artifact upload, and a robosuite Panda Lift simulation smoke job.
