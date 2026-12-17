@@ -918,13 +918,13 @@ def run_trial(
                         )
                         if (
                             float(trace_row["slip_since_intervention_m"])
-                             >= RECOVERY_ABORT_SLIP_M
+                            >= RECOVERY_ABORT_SLIP_M
                             or not trace_row["both_fingerpads_contacting_cube"]
                         ):
                             stabilization_ok = False
                             lift_aborted_reason = (
                                 "post-probe stabilization failed: slip reached "
-                                "1 mm or a fingerpad lost cube contact"
+                                "3 mm abort envelope or a fingerpad lost cube contact"
                             )
                             break
                     stabilization_success = stabilization_ok
@@ -1009,13 +1009,13 @@ def run_trial(
                         and recovery_state == RecoveryState.READY_FOR_REPLAN.value
                         and (
                             float(trace_row["slip_since_intervention_m"])
-                             >= RECOVERY_ABORT_SLIP_M
+                            >= RECOVERY_ABORT_SLIP_M
                             or not trace_row["both_fingerpads_contacting_cube"]
                         )
                     ):
                         lift_aborted = True
                         lift_aborted_reason = (
-                            "post-probe lift aborted: slip reached 1 mm or a "
+                            "post-probe lift aborted: slip reached 3 mm abort envelope or a "
                             "fingerpad lost cube contact"
                         )
                         memory.set_latest_status(
@@ -1081,7 +1081,7 @@ def run_trial(
                         ):
                             lift_aborted = True
                             lift_aborted_reason = (
-                                "terminal hold aborted: slip reached 1 mm or a "
+                                "terminal hold aborted: slip reached 3 mm abort envelope or a "
                                 "fingerpad lost cube contact"
                             )
                             memory.set_latest_status(
