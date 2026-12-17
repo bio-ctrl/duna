@@ -141,6 +141,7 @@ def run_benchmark(
         trial_seed = seed + trial * 100_000
 
         # Baseline 1: estimate from scratch in every session, using 3 probes.
+        cold_trial_cost = 0
         for session_index, truth in enumerate(session_truths):
             probe_results = _probe_mean(
                 truth,
@@ -152,7 +153,8 @@ def run_benchmark(
             errors["cold_start"][session_index].append(
                 _relative_error_percent(estimate, truth)
             )
-            costs["cold_start"].append(3)
+            cold_trial_cost += 3
+        costs["cold_start"].append(cold_trial_cost)
 
         # Baseline 2: retain the first estimate forever and never validate it.
         initial_probes = _probe_mean(
@@ -191,12 +193,20 @@ def run_benchmark(
             status=MemoryStatus.CURRENT,
         )
         store.save()
-        costs["metis_memory"].append(3)
+        store = PhysicalMemoryStore.load(memory_path)
+        record = store.latest("object-001", "mass")
+        assert record is not None
+        metis_trial_cost = 3
         errors["metis_memory"][0].append(
             _relative_error_percent(metis_estimate, initial_mass)
         )
 
         for session_index in range(1, len(session_truths)):
+            # Reload persisted memory at each session boundary.
+            store = PhysicalMemoryStore.load(memory_path)
+            record = store.latest("object-001", "mass")
+            if record is None:
+                raise RuntimeError("persisted METIS memory unexpectedly missing")
             truth = session_truths[session_index]
             validation = simulate_mass_probe(
                 truth,
@@ -244,8 +254,10 @@ def run_benchmark(
                     ],
                     status=MemoryStatus.CURRENT,
                 )
-                costs["metis_memory"].append(3)
+                store.save()
+                metis_trial_cost += 3
             else:
+                metis_trial_cost += 1
                 # The validation interaction confirms consistency; keep the
                 # established estimate rather than replacing it with a noisy
                 # single-probe estimate.
@@ -254,6 +266,7 @@ def run_benchmark(
             errors["metis_memory"][session_index].append(
                 _relative_error_percent(record.value, truth)
             )
+        costs["metis_memory"].append(metis_trial_cost)
         try:
             memory_path.unlink()
         except FileNotFoundError:
