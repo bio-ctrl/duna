@@ -19,7 +19,7 @@ Duna Robotics develops the **Duna Physical Memory Engine (PME)**: a simulation-f
 5. Read [Physical Memory Engine specification](docs/PHYSICAL_MEMORY_ENGINE.md).
 6. Read [Research hypotheses](docs/RESEARCH_HYPOTHESES.md).
 7. Read the [PME v0.4 adaptive-probe and recovery report](docs/PME_V0_4_ADAPTIVE_PROBE_AND_RECOVERY.md) and [machine-readable results](experiments/PME_V0_4_RESULTS.json).
-8. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb (legacy filename retained for historical continuity)).
+8. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb) (legacy filename retained for historical continuity).
 
 ## First experiment
 
