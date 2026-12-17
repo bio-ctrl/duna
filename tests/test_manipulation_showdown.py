@@ -177,8 +177,13 @@ def test_fingerpad_alignment_delta_maps_vertical_opening_axis_to_horizontal():
         geom_xpos=np.asarray([
             [0.44, 0.0, 0.04],
             [0.44, 0.0, -0.04],
-        ])
+        ]),
+        geom_xmat=np.asarray([
+            [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+            [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+        ]),
     )
+    model.geom_size = np.asarray([[0.01, 0.001, 0.01675], [0.01, 0.001, 0.01675]])
     env = SimpleNamespace(
         sim=SimpleNamespace(
             model=SimpleNamespace(_model=model),
@@ -207,8 +212,10 @@ def test_fingerpad_alignment_delta_returns_zero_for_already_aligned_geometry():
         geom_xpos=np.asarray([
             [0.4, -0.03, -0.02],
             [0.4, 0.03, -0.02],
-        ])
+        ]),
+        geom_xmat=np.asarray([np.eye(3), np.eye(3)]),
     )
+    model.geom_size = np.asarray([[0.01, 0.001, 0.01675], [0.01, 0.001, 0.01675]])
     env = SimpleNamespace(
         sim=SimpleNamespace(
             model=SimpleNamespace(_model=model),
