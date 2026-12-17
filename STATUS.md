@@ -622,3 +622,13 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - Updated the v0.4 report's project-identity note to identify Fure as the current name and Duna / `duna` as the former identity; historical experiment attribution, run URLs, metrics, and limitations remain intact.
 - Historical METIS and Duna STATUS ledger entries remain byte-for-byte unchanged; historical JSON result artifacts remain untouched.
 - This documentation-only checkpoint does not claim new test or experiment results. The review PR remains open and CI is the source of truth for validation.
+
+
+### 2026-12-17 — FURE CORE VALIDATION GATE PASSED; ROBOTICS SMOKE IN PROGRESS
+- GitHub Actions run [50175462138](https://github.com/bio-ctrl/fure-robotics/actions/runs/50175462138) executed the Fure package validation workflow against code commit `ff240a9d539d3e95a77758231ba2d975d9eb1127`. The later documentation-only commit does not change the validated Python source, package configuration, or workflow.
+- `python -m compileall -q fure experiments tests`: PASS.
+- `ruff check fure experiments tests`: PASS (`All checks passed!`).
+- `pytest`: PASS — 61 passed in 0.59 seconds.
+- Both repeated-session MuJoCo benchmark commands (standard and high-noise) completed successfully and their artifacts were uploaded by the workflow.
+- The separate robotics job also completed its dependency installation and full 61-test suite successfully; robosuite environment smoke and the gated Panda manipulation evaluation were still running when this entry was written.
+- This entry records the checks that have completed only. The complete two-job workflow is not yet marked successful, and no physical-hardware validation is claimed.
