@@ -129,3 +129,16 @@ RoboMemArena may inform task design and prior-art analysis, but its benchmark ob
 - LeRobot repository and Apache-2.0 license: https://github.com/huggingface/lerobot
 - Gymnasium: https://github.com/Farama-Foundation/Gymnasium
 
+
+## robosuite adapter now implemented
+
+METIS now has an optional integration layer:
+
+- `metis/adapters/robosuite.py` converts numeric robosuite observation dictionaries into the METIS `Observation` type.
+- `RobosuiteEnvAdapter` wraps reset/step signatures from both the traditional four-value API and Gymnasium-style five-value API.
+- `make_robosuite_lift_env()` creates a headless Lift simulation when the optional dependency is installed.
+- Install with `python -m pip install -e ".[robotics]"`.
+
+The adapter is intentionally not part of the core dependency set. Unit tests use fake simulator objects to validate conversion and API normalization. **The actual robosuite package has not yet been installed and the Lift task has not yet been executed in CI.** No robot-arm performance or sim-to-real result is claimed.
+
+The adapter only speaks to a robosuite simulation environment. It is not a physical hardware driver, safety controller or proof of transfer to a real robot.
