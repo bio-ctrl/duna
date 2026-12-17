@@ -25,7 +25,7 @@ def relative_slip_distance(
 
 
 def validate_matched_initial_conditions(rows: list[dict[str, Any]], atol: float = 1e-8) -> None:
-    """Require Baseline and METIS rows to start at the same pose per robot/seed."""
+    """Require Baseline and Duna rows to start at the same pose per robot/seed."""
     grouped: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
     for row in rows:
         key = (str(row["robot"]), int(row["seed"]))
