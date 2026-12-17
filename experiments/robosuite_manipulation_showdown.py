@@ -290,6 +290,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
         ).copy()
 
         if grasp_acquired:
+            # Both controllers begin from the same conservative default
+            # trajectory; METIS changes it only after valid residual evidence.
+            lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
             body_id = int(env.cube_body_id)
             mass_before = float(env.sim.model.body_mass[body_id])
             inertia_before = np.asarray(env.sim.model.body_inertia[body_id], dtype=float).copy()
