@@ -615,3 +615,10 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - Review scope: consolidate PR #3 positioning and PR #4 engineering progress, migrate package identity to `fure-robotics`, and preserve append-only historical ledgers and experiment result schemas.
 - GitHub Actions run `50175397117` was created for the PR head and was queued at the time of this entry. Validation is not yet marked passed; compileall, Ruff, and pytest results must be read from the completed run.
 - PR #5 remains open for review; no merge into `main` has been performed.
+
+
+### 2026-12-17 — ACTIVE DOCUMENTATION IDENTITY MIGRATION COMPLETED
+- Updated the active company and technical documentation set to use Fure Robotics / Fure Physical Memory Engine naming, including the company thesis, architecture, research hypotheses, experiment protocol, business model, competitive review, open-source plan, and build sprint.
+- Updated the v0.4 report's project-identity note to identify Fure as the current name and Duna / `duna` as the former identity; historical experiment attribution, run URLs, metrics, and limitations remain intact.
+- Historical METIS and Duna STATUS ledger entries remain byte-for-byte unchanged; historical JSON result artifacts remain untouched.
+- This documentation-only checkpoint does not claim new test or experiment results. The review PR remains open and CI is the source of truth for validation.

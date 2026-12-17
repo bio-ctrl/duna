@@ -1,4 +1,4 @@
-# Duna Robotics — 30-Day Build and Funding-Readiness Sprint
+# Fure Robotics — 30-Day Build and Funding-Readiness Sprint
 
 **Start:** 2026-12-17  
 **Target review:** 2027-01-15  
@@ -13,7 +13,7 @@ Produce a credible, reproducible Duna prototype and a truthful funding-readiness
 
 ## The product to demonstrate
 
-**Duna Physical Memory Engine v0:** a simulation-first software component that stores versioned, evidence-linked physical estimates for an object; predicts its response under a defined interaction; detects when observed behaviour no longer matches the stored model; and flags the memory as stale rather than silently trusting it.
+**Fure Physical Memory Engine v0:** a simulation-first software component that stores versioned, evidence-linked physical estimates for an object; predicts its response under a defined interaction; detects when observed behaviour no longer matches the stored model; and flags the memory as stale rather than silently trusting it.
 
 Initial scope:
 - one simulated object family;

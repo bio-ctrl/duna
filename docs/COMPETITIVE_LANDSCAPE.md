@@ -1,4 +1,4 @@
-# Duna Robotics — Competitive Landscape Review Plan
+# Fure Robotics — Competitive Landscape Review Plan
 
 **Status:** Initial taxonomy only. A current literature and competitor review has not yet been completed.
 

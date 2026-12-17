@@ -1,4 +1,4 @@
-# Duna Robotics — Experiment Protocol
+# Fure Robotics — Experiment Protocol
 
 ## Objective
 

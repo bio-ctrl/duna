@@ -1,4 +1,4 @@
-# Duna Robotics — Business Model Hypothesis
+# Fure Robotics — Business Model Hypothesis
 
 ## Product
 

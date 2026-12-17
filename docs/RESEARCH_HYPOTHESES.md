@@ -1,4 +1,4 @@
-# Duna Robotics — Research Hypotheses
+# Fure Robotics — Research Hypotheses
 
 These hypotheses are falsifiable. A failed hypothesis is a useful result.
 

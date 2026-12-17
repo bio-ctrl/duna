@@ -1,4 +1,4 @@
-# Duna Physical Memory Engine — Research Specification
+# Fure Physical Memory Engine — Research Specification
 
 **Status:** Proposed research direction; not a validated capability.
 **Version:** 0.1
@@ -14,7 +14,7 @@ This is not a claim that robots have no memory or that online system identificat
 
 ## 2. Proposed product
 
-**Duna Physical Memory Engine (PME):** a software component that maintains a versioned physical record for each encountered object or environment.
+**Fure Physical Memory Engine (PME):** a software component that maintains a versioned physical record for each encountered object or environment.
 
 A memory record may contain:
 - object and environment identifiers;
