@@ -3,7 +3,7 @@
 **Status:** Executed in GitHub Actions; 30 deterministic trial sequences per noise level.  
 **Code:** [Commit a3077a0](https://github.com/bio-ctrl/metis.ai/commit/a3077a09906203447130a00a7957276abc5c56ca)  
 **Verification:** [GitHub Actions run 49963217727](https://github.com/bio-ctrl/metis.ai/actions/runs/49963217727)  
-**Raw measurements:** [REPEATED_SESSION_V0_3_RESULTS.json](REPEATED_SESSION_V0_3_RESULTS.json)
+**Machine-readable result summary:** [REPEATED_SESSION_V0_3_RESULTS.json](REPEATED_SESSION_V0_3_RESULTS.json)
 
 ## Executive result
 
