@@ -1073,8 +1073,35 @@ def run_trial(
                         recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
                         failure_reason = lift_aborted_reason
 
+                    if (
+                        stabilization_ok
+                        and probe_grip_margin_ratio is not None
+                        and probe_grip_margin_ratio < MIN_STATIC_GRIP_MARGIN_RATIO
+                    ):
+                        prelift_rejected_table_supported = True
+                        support_state = _cube_table_support_state(
+                            env, int(env.cube_body_id),
+                            np.asarray(observation["cube_pos"], dtype=float),
+                        )
+                        table_support_verified = bool(support_state["verified"])
+                        if table_support_verified:
+                            safety_reflex_state = "CASE_A_PRELIFT_REJECTED_TABLE_SUPPORTED"
+                            recovery_state = "PRELIFT_REJECTED_TABLE_SUPPORTED"
+                            failure_reason = (
+                                "pre-lift probe measured insufficient grip margin; "
+                                "cube remained verified on the table and no lift was commanded"
+                            )
+                        else:
+                            safety_reflex_state = "HUMAN_REVIEW_REQUIRED"
+                            recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                            failure_reason = (
+                                "pre-lift grip margin was insufficient and table support "
+                                "could not be verified; no lift was commanded"
+                            )
+
             if (
                 perturbation_applied
+                and not prelift_rejected_table_supported
                 and (
                     method == "Baseline"
                     or recovery_state in {
@@ -1141,45 +1168,128 @@ def run_trial(
                     if (
                         method == "Duna"
                         and recovery_state == RecoveryState.READY_FOR_REPLAN.value
-                        and (
-                            float(trace_row["slip_since_intervention_m"])
-                            >= RECOVERY_ABORT_SLIP_M
-                            or not trace_row["both_fingerpads_contacting_cube"]
-                        )
                     ):
-                        lift_aborted = True
-                        lift_aborted_reason = (
-                            "post-probe lift aborted: slip reached 3 mm abort envelope or a "
-                            "fingerpad lost cube contact"
-                        )
-                        memory.set_latest_status(
-                            object_id,
-                            "contact_friction_utilization",
-                            MemoryStatus.STALE,
-                        )
-                        memory.save()
-                        memory_status_after = MemoryStatus.STALE.value
-                        recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
-                        failure_reason = lift_aborted_reason
+                        current_slip = float(trace_row["slip_since_intervention_m"])
+                        pads_intact = bool(trace_row["both_fingerpads_contacting_cube"])
+                        dynamic_margin = trace_row.get("dynamic_grip_margin_ratio")
+                        if (
+                            dynamic_margin is not None
+                            and float(dynamic_margin) < MIN_DYNAMIC_GRIP_MARGIN_RATIO
+                            and pads_intact
+                            and current_slip < RECOVERY_ABORT_SLIP_M
+                        ):
+                            lift_aborted = True
+                            setdown_requested = True
+                            lift_aborted_reason = (
+                                "mid-lift dynamic grip margin degraded; requesting "
+                                "bounded low-speed simulated set-down"
+                            )
+                            safety_reflex_state = "CASE_B_GENTLE_SETDOWN_IN_PROGRESS"
+                            memory.set_latest_status(
+                                object_id, "contact_friction_utilization", MemoryStatus.STALE
+                            )
+                            memory.save()
+                            memory_status_after = MemoryStatus.STALE.value
+                            recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                            failure_reason = lift_aborted_reason
+                            break
+                        if current_slip >= RECOVERY_ABORT_SLIP_M or not pads_intact:
+                            lift_aborted = True
+                            lift_aborted_reason = (
+                                "mid-lift slip/contact envelope exceeded; controlled descent "
+                                "was not attempted because grasp continuity was not verified"
+                            )
+                            memory.set_latest_status(
+                                object_id, "contact_friction_utilization", MemoryStatus.STALE
+                            )
+                            memory.save()
+                            memory_status_after = MemoryStatus.STALE.value
+                            recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                            safety_reflex_state = "HUMAN_REVIEW_REQUIRED"
+                            failure_reason = lift_aborted_reason
+                            eef_hold = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                            _, hold_offset = gripper_fingerpad_center_offset(env, eef_hold)
+                            abort_hold_action = _position_action(
+                                env, observation, eef_hold + hold_offset,
+                                gripper_command=GRIPPER_CLOSE_COMMAND,
+                                max_action_fraction=0.0,
+                            )
+                            step(abort_hold_action)
+                            record_recovery_step("slip_abort_hold", abort_hold_action)
+                            break
 
-                        # Stop requesting upward movement. Keep the close
-                        # command while holding the current arm pose in sim.
-                        eef_hold = np.asarray(
-                            observation["robot0_eef_pos"], dtype=float
+                if setdown_requested:
+                    table_top_z = float(env.table_offset[2])
+                    model = env.sim.model._model
+                    cube_geom_ids = [
+                        index for index in range(int(model.ngeom))
+                        if int(model.geom_bodyid[index]) == int(env.cube_body_id)
+                    ]
+                    cube_half_height = max(
+                        float(model.geom_size[index, 2]) for index in cube_geom_ids
+                    )
+                    target_cube_center_z = table_top_z + cube_half_height + 0.001
+                    for _ in range(SETDOWN_MAX_STEPS):
+                        cube_now = np.asarray(observation["cube_pos"], dtype=float)
+                        support_state = _cube_table_support_state(
+                            env, int(env.cube_body_id), cube_now
                         )
-                        _, hold_offset = gripper_fingerpad_center_offset(
-                            env, eef_hold
+                        if support_state["verified"]:
+                            setdown_success = True
+                            table_support_verified = True
+                            break
+                        eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                        _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                        current_pad_center = eef_now + live_pad_offset
+                        target_pad_center = current_pad_center + np.array(
+                            [0.0, 0.0, target_cube_center_z - float(cube_now[2])]
                         )
-                        abort_hold_action = _position_action(
-                            env,
-                            observation,
-                            eef_hold + hold_offset,
+                        descent_action = _position_action(
+                            env, observation, target_pad_center,
                             gripper_command=GRIPPER_CLOSE_COMMAND,
+                            max_action_fraction=SETDOWN_ACTION_FRACTION,
+                        )
+                        step(descent_action)
+                        descent_trace = record_recovery_step(
+                            "case_b_gentle_setdown", descent_action
+                        )
+                        if (
+                            float(descent_trace["slip_since_intervention_m"])
+                            >= RECOVERY_ABORT_SLIP_M
+                            or not descent_trace["both_fingerpads_contacting_cube"]
+                        ):
+                            break
+                    if setdown_success:
+                        eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                        _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                        release_action = _position_action(
+                            env, observation, eef_now + live_pad_offset,
+                            gripper_command=GRIPPER_OPEN_COMMAND,
                             max_action_fraction=0.0,
                         )
-                        step(abort_hold_action)
-                        record_recovery_step("slip_abort_hold", abort_hold_action)
-                        break
+                        step(release_action)
+                        record_recovery_step("case_b_verified_table_release", release_action)
+                        support_state = _cube_table_support_state(
+                            env, int(env.cube_body_id),
+                            np.asarray(observation["cube_pos"], dtype=float),
+                        )
+                        setdown_success = bool(support_state["verified"])
+                        table_support_verified = setdown_success
+                    if setdown_success:
+                        safety_reflex_state = "CASE_B_GENTLE_SETDOWN_VERIFIED"
+                        recovery_state = "SAFE_SETDOWN_COMPLETE"
+                        failure_reason = (
+                            "Duna detected degraded dynamic grip margin, descended at "
+                            "bounded normalized action fraction 0.05, verified table contact, "
+                            "and released; lift task intentionally aborted"
+                        )
+                    else:
+                        safety_reflex_state = "HUMAN_REVIEW_REQUIRED"
+                        recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                        failure_reason = (
+                            "bounded simulated set-down did not reach independently verified "
+                            "table support; object remains under fail-closed review"
+                        )
 
                 if not lift_aborted:
                     # Terminal hold continues the same step-level safety
@@ -1247,6 +1357,8 @@ def run_trial(
             "grasp_acquired": grasp_acquired,
             "perturbation_applied": perturbation_applied,
             "mass_multiplier": MASS_MULTIPLIER if perturbation_applied else None,
+            "target_cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
+            "cube_sliding_friction_candidate": float(cube_sliding_friction),
             "cube_mass_model_default_kg": cube_mass_model_default_kg,
             "cube_mass_normalization_scale": cube_mass_normalization_scale,
             "cube_mass_normalized_kg": cube_mass_normalized_kg,
@@ -1255,6 +1367,20 @@ def run_trial(
             "mass_estimate_after_kg": None,
             "friction_before": friction_before,
             "friction_after": friction_after,
+            "gravity_load_n": (
+                float((mass_after or EXPECTED_PERTURBED_MASS_KG) * GRAVITY_M_S2)
+                if perturbation_applied else None
+            ),
+            "peak_friction_support_bound_n": peak_friction_support_bound_n,
+            "minimum_static_grip_margin_ratio_observed": minimum_grip_margin_ratio_observed,
+            "probe_static_grip_margin_ratio": probe_grip_margin_ratio,
+            "peak_upward_eef_acceleration_m_s2": peak_upward_eef_acceleration_m_s2,
+            "peak_upward_cube_acceleration_m_s2": peak_upward_cube_acceleration_m_s2,
+            "table_support_verified": table_support_verified,
+            "prelift_rejected_table_supported": prelift_rejected_table_supported,
+            "setdown_requested": setdown_requested,
+            "setdown_success": setdown_success,
+            "safety_reflex_state": safety_reflex_state,
             "cube_geom_priority_before": cube_geom_priority_before,
             "cube_effective_contact_friction_at_event": cube_effective_contact_friction_at_event,
             "friction_perturbation_applied": friction_perturbation_applied,
