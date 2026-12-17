@@ -276,3 +276,14 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Not yet demonstrated:** physical Panda/UR5e hardware, camera/tactile inference, real friction/stiction identification, contact-change recovery in a dynamic arm manipulation trial, a split-screen baseline-versus-METIS manipulation demo, physical robot clip, two-platform physical transfer, or <50 ms end-to-end latency.
 - Next technical gate: create a controlled simulation manipulation experiment that changes payload and table friction during a run, measures object slip and contact residuals, and compares baseline versus METIS from identical initial conditions. Keep the hardware boundary fail-closed until an appropriately supervised lab integration and robot-specific safety case exist.
 - EGS, Ceres, and Clymene remain untouched.
+
+
+### 2026-12-16 — AUTOMATIC SIMULATION RECOVERY ORCHESTRATION VERIFIED END-TO-END
+- Extended `SimulationRecoveryLoop` with `recover(event, probe_provider)`: the method assesses a simulation anomaly, marks the stored estimate STALE, calls a supplied simulator-probe callback, accepts and validates its result, fuses evidence, retries automatically within the configured attempt budget when uncertainty remains too high, and returns a replan recommendation only after a CURRENT estimate is established.
+- The orchestration method fails closed if the simulator callback raises or returns an unsupported result. Hardware mode remains explicitly rejected. The loop contains no actuator API and every response retains `actuation_authorized=False`; READY_FOR_REPLAN is not permission to move a robot.
+- Added end-to-end tests for automatic anomaly-to-reprobe-to-replan, automatic retry after an imprecise first probe, and simulator callback failure. Latest verification: [GitHub Actions run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889), full workflow conclusion SUCCESS: **39 tests passed in 0.58 seconds**, benchmark commands completed, benchmark artifacts uploaded, and the separate Panda/UR5e robosuite smoke job passed.
+- Updated the v0.4 evidence report and machine-readable result summary to the latest verification run.
+- This completes a simulation-only automatic recovery prototype. It does not command hardware or establish drop prevention, crush prevention, safe physical recovery, successful grasping, or real-time autonomous robot behavior.
+- Next engineering priority remains a real manipulation benchmark in simulation: change payload or friction mid-task, measure actual slip and contact-force residuals, and compare an unchanged baseline controller against METIS from identical initial conditions. The current multi-arm smoke test executes zero-action steps only and is not that demonstration.
+- No physical robot clip, advisor appointment, pilot, funding, or customer commitment is claimed.
+- EGS, Ceres, and Clymene remain untouched.
