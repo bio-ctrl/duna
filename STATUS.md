@@ -607,3 +607,11 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - The previously recorded 61-test CI result remains a historical receipt only; this rebrand commit requires a fresh run before it can be treated as validated.
 - **Standing operating rule:** append a dated STATUS.md ledger entry at every recorded milestone, PR, experiment run, or rebrand checkpoint. Never rewrite or delete historical METIS or Duna entries.
 - Evidence state: consolidation and source migration are implemented on this review branch; compileall/Ruff/pytest results are pending CI execution. No new experiment or hardware validation is claimed.
+
+
+### 2026-12-17 — CONSOLIDATION REVIEW PR #5 OPENED
+- Opened [PR #5 — Fure Robotics consolidation and Python package migration](https://github.com/bio-ctrl/fure-robotics/pull/5) from `rebrand/fure-robotics` into `main`.
+- PR head at opening: `683d1563e02f4f2213f9d5f55a2a85508f397bf8`; base: `main` at `35c94cb329e5228a54a7a3bc6335c52818bc67a5`.
+- Review scope: consolidate PR #3 positioning and PR #4 engineering progress, migrate package identity to `fure-robotics`, and preserve append-only historical ledgers and experiment result schemas.
+- GitHub Actions run `50175397117` was created for the PR head and was queued at the time of this entry. Validation is not yet marked passed; compileall, Ruff, and pytest results must be read from the completed run.
+- PR #5 remains open for review; no merge into `main` has been performed.
