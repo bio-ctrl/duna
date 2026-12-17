@@ -272,6 +272,7 @@ def run_trial(
     peak_contact_force = 0.0
     peak_cube_contact_force = 0.0
     max_slip = 0.0
+    max_slip_after_perturbation = 0.0
     eef_position_after_close: list[float] | None = None
     gripper_site_name: str | None = None
     gripper_site_offset_at_reset: list[float] | None = None
@@ -287,6 +288,7 @@ def run_trial(
     recovery_latency_s = 0.0
     recovery_probe_calls = 0
     recovery_state = "NOT_RUN"
+    recovery_reason: str | None = None
     memory_status_after = "NOT_USED"
     mass_before: float | None = None
     mass_after: float | None = None
@@ -420,13 +422,17 @@ def run_trial(
             ))
 
             def update_slip() -> None:
-                nonlocal max_slip
+                nonlocal max_slip, max_slip_after_perturbation
                 object_now = np.asarray(observation["cube_pos"], dtype=float)
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                max_slip = max(
-                    max_slip,
-                    relative_slip_distance(grasp_relative, object_now, eef_now),
+                slip_now = relative_slip_distance(
+                    grasp_relative, object_now, eef_now
                 )
+                max_slip = max(max_slip, slip_now)
+                if perturbation_applied:
+                    max_slip_after_perturbation = max(
+                        max_slip_after_perturbation, slip_now
+                    )
 
             _, start_pad_offset = gripper_fingerpad_center_offset(env, observation["robot0_eef_pos"])
             start_pad_center = np.asarray(observation["robot0_eef_pos"], dtype=float) + start_pad_offset
@@ -500,6 +506,9 @@ def run_trial(
 
             if perturbation_applied and method == "Duna" and friction_proxy_before is None:
                 recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
+                recovery_reason = (
+                    "missing pre-intervention contact-utilization evidence"
+                )
                 memory_status_after = MemoryStatus.STALE.value
                 failure_reason = (
                     "Duna recovery failed closed: no pre-intervention finger-pad "
@@ -546,7 +555,7 @@ def run_trial(
                         max(abs(float(friction_proxy_at_event)) * 0.15, 0.01)
                         if friction_proxy_at_event is not None else 0.05
                     ),
-                    slip_detected=max_slip >= SLIP_TRIGGER_M,
+                    slip_detected=max_slip_after_perturbation >= SLIP_TRIGGER_M,
                     source="simulation",
                 )
 
@@ -591,7 +600,7 @@ def run_trial(
                     probe_safety_envelope_clear = bool(
                         samples
                         and all(np.isfinite(value) for value in samples)
-                        and max_slip <= 3.0 * SLIP_TRIGGER_M
+                        and max_slip_after_perturbation <= 3.0 * SLIP_TRIGGER_M
                     )
                     return ProbeMeasurement(
                         value=estimate,
@@ -610,6 +619,7 @@ def run_trial(
 
                 recovery_decision = loop.recover(event, contact_residual_probe)
                 recovery_state = recovery_decision.state.value
+                recovery_reason = recovery_decision.reason
                 memory_record = memory.latest(object_id, "contact_friction_utilization")
                 memory_status_after = memory_record.status.value if memory_record else "MISSING"
                 friction_estimate_after = memory_record.value if memory_record else None
@@ -704,8 +714,6 @@ def run_trial(
             "contact_friction_utilization_before": friction_proxy_before,
             "contact_friction_utilization_at_event": friction_proxy_at_event,
             "contact_friction_utilization_estimate_after": friction_estimate_after,
-            "memory_status_during_probe": memory_status_during_probe,
-            "probe_safety_envelope_clear": probe_safety_envelope_clear,
             "probe_measurement_source": (
                 "MuJoCo finger-pad/cube contact-wrench ratio proxy"
                 if method == "Duna" and recovery_probe_calls else "NOT_USED"
@@ -720,6 +728,10 @@ def run_trial(
             "lift_action_fraction": lift_action_fraction if perturbation_applied else None,
             "recovery_state": recovery_state,
             "memory_status_after": memory_status_after,
+            "memory_status_during_probe": memory_status_during_probe,
+            "probe_safety_envelope_clear": probe_safety_envelope_clear,
+            "recovery_reason": recovery_reason,
+            "post_perturbation_slip_distance_m": float(max_slip_after_perturbation),
             "recovery_probe_calls": recovery_probe_calls,
             "recovery_steps": recovery_steps,
             "recovery_latency_s": recovery_latency_s,
