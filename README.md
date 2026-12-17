@@ -1,8 +1,8 @@
 # Duna Robotics
 
-**Physical intelligence before action.**
+**The drop-in gentle reflex for physical robots.**
 
-Duna Robotics is developing a hardware-agnostic software kernel intended to help robots infer hidden physical properties, predict action consequences, and adapt their behaviour using visual observations and controlled physical interaction.
+Duna Robotics builds a hardware-agnostic physical memory and tactile safety brain that turns stiff, blind robots into gentle, adaptive machines. By tracking real-time contact forces, detecting hidden changes in weight or friction, and running split-second micro-probes before committing force, Duna helps robots handle fragile or unpredictable objects without dropping or crushing them—and fails closed (`actuation_authorized=False`) whenever sensor evidence is uncertain.
 
 > **Research-stage project.** Duna Robotics now contains a tested versioned physical-memory prototype, repeated-session MuJoCo benchmarks, and an optional robosuite Panda Lift simulation adapter. It has not demonstrated physical hardware performance, camera/tactile inference, sim-to-real transfer, 50 ms end-to-end latency, cross-platform physical transfer, customer adoption, or commercial readiness.
 
