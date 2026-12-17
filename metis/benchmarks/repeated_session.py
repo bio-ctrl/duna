@@ -230,6 +230,7 @@ def run_benchmark(
             detection_residuals.append(relative_shift * 100.0)
 
             if changed:
+                store.set_latest_status("object-001", "mass", MemoryStatus.STALE)
                 # Validation probe is retained as the first probe for the
                 # refreshed estimate; gather two more independent probes.
                 extra = _probe_mean(
