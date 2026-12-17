@@ -162,3 +162,13 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - Implementation status: COMMITTED. Execution status: NOT YET VERIFIED in Colab. No robustness result is claimed until the new cells are run and outputs inspected.
 - Limitations: this is a simplified position-noise model, not a calibrated sensor model; force is known; the dynamics remain gravity-free and contact-free; no vision or real hardware is involved.
 - M4 remains PARTIALLY EXECUTED / IN PROGRESS. Next action: run the updated notebook top-to-bottom in Colab and inspect the Experiment 2 summary and plot. Preserve invalid estimates and failures.
+
+
+### 2026-12-16 — EXPERIMENT 2 EXECUTION CHECK: OUTPUTS NOT PRESENT IN GITHUB NOTEBOOK
+- Founder reported running `Runtime → Run all` in Google Colab.
+- Inspected the current `main` version of `notebooks/metis_first_demo.ipynb` after that report.
+- Experiment 1 cells retain saved execution counts and outputs, including the idealized mass estimates of 0.050000 kg and 15.000000 kg.
+- Experiment 2 cells (noise-trial summary and plot) have `execution_count: null` and empty output arrays in the GitHub copy inspected. Therefore the current GitHub notebook does not contain evidence that Experiment 2 completed, and no noise-robustness result can yet be recorded.
+- This does not prove the Colab runtime failed; it means the executed Experiment 2 outputs have not been saved into the repository copy inspected. Possible cause: the Colab tab was not refreshed to the latest committed notebook or its executed state was not saved back to GitHub.
+- Experiment 2 remains IMPLEMENTED / EXECUTION UNVERIFIED. Do not infer results from the code alone.
+- Next action: open the current `main` notebook URL, confirm cells 12 and 13 execute (including the printed summary and plot), then save the executed notebook back to GitHub and re-check the committed file.
