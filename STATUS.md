@@ -61,14 +61,14 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 | M1 | Define the 50 ms physical-intelligence / physics-kernel thesis | COMPLETE — specification | Thesis documented; no performance validated |
 | M2 | Define zero-upfront-cost Chromebook + Google Colab workflow | COMPLETE — plan only | Colab environment not yet run |
 | M3 | Define METIS identity and split-screen demo specification | COMPLETE — specification | No demo video or measured result |
-| M4 | Run first reproducible MuJoCo simulation and generate demo artifact | CURRENT | Not yet executed |
+| M4 | Run first reproducible MuJoCo simulation and generate demo artifact | PARTIALLY EXECUTED / IN PROGRESS | Baseline simulation and plot are saved in notebook; controlled probe and inference comparison not yet implemented |
 | M5 | Add HUD telemetry and edge-case perturbations (e.g. slippery contact, external disturbance) | NOT STARTED | Depends on M4 |
 | M6 | Publish a technically honest demo and begin carefully targeted outreach | NOT STARTED | Depends on reproducible results |
 | M7 | Evaluate company formation and fundraising readiness | NOT STARTED | Requires adult/professional legal and financial guidance |
 
 **Planning tracker:** 3/7 complete (42.9%).  
 **Technical validation:** 0 validated milestones claimed.  
-**Current next action:** open `notebooks/metis_first_demo.ipynb` in Google Colab, run the setup and baseline simulation cells, and record the first actual outputs.
+**Current next action:** implement and execute a controlled force-probe experiment; estimate mass from measured force and acceleration, compare with simulator ground truth, and record error and latency.
 
 ## 5. Dated execution ledger
 
@@ -120,3 +120,14 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - Added a MuJoCo two-cube model, Google Colab notebook, dependency configuration, result template, and GitHub Actions test workflow.
 - The notebook and automated tests have been committed but have **not yet been executed** in Colab or CI. No test pass, simulation result, video, latency, or inference accuracy is claimed.
 - M4 remains CURRENT. Next action: open `notebooks/metis_first_demo.ipynb` in Google Colab and run it top-to-bottom; capture the actual output and any errors before updating the milestone.
+
+
+### 2026-12-16 — FIRST MUJOCO BASELINE EXECUTION VISIBLE IN COMMITTED COLAB NOTEBOOK
+- Inspected the saved outputs in `notebooks/metis_first_demo.ipynb` on `main`; the notebook contains executed cells and embedded plot output.
+- Recorded environment output: MuJoCo 3.17.0; NumPy 2.4.6.
+- Recorded scene output: 3 bodies, 3 geometries, timestep 0.002 s.
+- Recorded simulation output: 1,000 steps = 2.0 simulated seconds; final cube positions were approximately [-0.5, 0, 0.049892] m and [0.5, 0, 0.049892] m.
+- The notebook includes a saved height-versus-time plot showing both cubes settling.
+- Evidence supports that the initial baseline simulation executed and produced saved output. It does not demonstrate mass inference, force probing, parameter-estimation accuracy, latency, or the full METIS Physics Kernel.
+- Roadmap interpretation: M4 is PARTIALLY EXECUTED / IN PROGRESS, not complete. The baseline scene is running; the controlled-interaction experiment and measured inference comparison remain outstanding.
+- Next action: extend the notebook with a controlled force input, record the resulting acceleration, estimate mass using measured force divided by measured acceleration, and compare the estimate against simulator ground truth without using ground-truth mass as estimator input.
