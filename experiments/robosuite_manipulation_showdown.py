@@ -1461,6 +1461,7 @@ def run_benchmark(
     trials_per_case: int = 3,
     *,
     force_cap_n: float = GRIPPER_FORCE_CAP_N,
+    cube_sliding_friction: float = FRICTION_AFTER,
     seeds: tuple[int, ...] | list[int] | None = None,
 ) -> dict[str, Any]:
     """Run matched Panda-only Baseline/Duna trials at one fixed force cap."""
@@ -1478,7 +1479,11 @@ def run_benchmark(
     rows: list[dict[str, Any]] = []
     for seed in selected_seeds:
         for method in METHODS:
-            rows.append(run_trial("Panda", method, seed, gripper_force_cap_n=force_cap_n))
+            rows.append(run_trial(
+                "Panda", method, seed,
+                gripper_force_cap_n=force_cap_n,
+                cube_sliding_friction=cube_sliding_friction,
+            ))
 
     validate_matched_initial_conditions(rows)
     return {
@@ -1497,7 +1502,12 @@ def run_benchmark(
             "mass_multiplier": MASS_MULTIPLIER,
             "nominal_cube_mass_before_perturbation_kg": NOMINAL_CUBE_MASS_KG,
             "expected_perturbed_cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
-            "cube_sliding_friction_after_shift": FRICTION_AFTER,
+            "cube_sliding_friction_after_shift": float(cube_sliding_friction),
+            "minimum_static_grip_margin_ratio": MIN_STATIC_GRIP_MARGIN_RATIO,
+            "minimum_dynamic_grip_margin_ratio": MIN_DYNAMIC_GRIP_MARGIN_RATIO,
+            "gravity_m_s2": GRAVITY_M_S2,
+            "setdown_action_fraction": SETDOWN_ACTION_FRACTION,
+            "setdown_max_steps": SETDOWN_MAX_STEPS,
             "perturbation_checkpoint_height_m": PERTURBATION_CHECKPOINT_M,
             "perturbation_checkpoint_tolerance_m": PERTURBATION_CHECKPOINT_TOLERANCE_M,
             "panda_per_finger_actuator_force_cap_n": float(force_cap_n),
@@ -1520,8 +1530,11 @@ def run_benchmark(
             "contact_utilization_definition": "dimensionless inverse of the probe-observed tangential/normal finger-pad/cube contact-wrench ratio; larger values indicate lower measured contact resistance and greater slip susceptibility; it is not a material friction coefficient",
             "recovery_latency_definition": "probe simulation steps divided by 20 Hz; not wall-clock latency",
             "initial_condition_matching": "separate fresh Panda Lift environments with identical explicit seeds; initial cube and EEF positions checked at atol=1e-8 m",
-            "force_cap_definition": "MuJoCo actuator_forcerange set to [-cap,+cap] for both Panda finger position actuators at the 40 mm checkpoint; not a calibrated fingertip normal-force measurement",
-            "friction_application_definition": "cube collision geom friction set to 0.08 and cube geom priority raised above all other geoms so the cube coefficient governs its contact pairs; actual effective contact.friction[0] values are recorded per pair",
+            "force_cap_definition": "MuJoCo actuator_forcerange set to [-14,+14] N for both Panda finger position actuators immediately after reset and before approach; not a calibrated fingertip normal-force measurement",
+            "friction_application_definition": "cube collision geom friction set to the candidate coefficient and cube geom priority raised above all other geoms so the configured coefficient governs contact pairs; actual effective contact.friction[0] values are recorded per pair",
+            "challenge_timing": "mass/friction intervention is applied after grasp acquisition while the cube remains table-supported, before any lift command",
+            "grip_margin_definition": "effective fingerpad/cube sliding-friction coefficient times measured combined pad-normal contact wrench, divided by mass times gravity; first-order MuJoCo Coulomb support proxy, not a calibrated static-friction measurement",
+            "acceleration_boundary_definition": "upward acceleration threshold is measured friction support divided by mass minus gravity; time-aligned upward demand is mass times gravity plus measured EEF upward acceleration",
         },
         "trials": rows,
         "aggregates": summarize_trials(rows),
@@ -1548,9 +1561,10 @@ def run_calibration_and_evaluation(
     *,
     calibration_seeds: tuple[int, ...] = CALIBRATION_SEEDS,
     evaluation_seeds: tuple[int, ...] = DEFAULT_SEEDS,
-    force_caps_n: tuple[float, ...] = CANDIDATE_FORCE_CAPS_N,
+    candidate_frictions: tuple[float, ...] = CANDIDATE_FRICTIONS,
+    force_cap_n: float = GRIPPER_FORCE_CAP_N,
 ) -> dict[str, Any]:
-    """Calibrate only on disjoint seeds, then run one held-out paired evaluation."""
+    """Tune on fresh seeds only; held-out seeds run only after a calibration pass."""
     calibration_seeds = tuple(int(seed) for seed in calibration_seeds)
     evaluation_seeds = tuple(int(seed) for seed in evaluation_seeds)
     if not calibration_seeds or not evaluation_seeds:
@@ -1558,97 +1572,143 @@ def run_calibration_and_evaluation(
     overlap = sorted(set(calibration_seeds) & set(evaluation_seeds))
     if overlap:
         raise ValueError(f"calibration and evaluation seeds overlap: {overlap}")
-    if not force_caps_n or any(not np.isfinite(float(cap)) or float(cap) <= 0 for cap in force_caps_n):
-        raise ValueError("candidate force caps must be finite and positive")
+    if any(seed in {11, 23, 37} for seed in calibration_seeds):
+        raise ValueError("held-out seeds 11/23/37 are prohibited in calibration")
+    if not candidate_frictions or any(
+        not np.isfinite(float(mu)) or float(mu) <= 0 for mu in candidate_frictions
+    ):
+        raise ValueError("candidate friction coefficients must be finite and positive")
 
     calibration_candidates: list[dict[str, Any]] = []
-    selected_force_cap_n: float | None = None
+    selected_friction: float | None = None
     selected_calibration_rows: list[dict[str, Any]] = []
-    for candidate_cap in force_caps_n:
+    for candidate_mu in candidate_frictions:
         candidate_rows = [
-            run_trial("Panda", method, seed, gripper_force_cap_n=float(candidate_cap))
+            run_trial(
+                "Panda", method, seed,
+                gripper_force_cap_n=force_cap_n,
+                cube_sliding_friction=float(candidate_mu),
+            )
             for seed in calibration_seeds
             for method in METHODS
         ]
         validate_matched_initial_conditions(candidate_rows)
         baseline_rows = [row for row in candidate_rows if row["method"] == "Baseline"]
         duna_rows = [row for row in candidate_rows if row["method"] == "Duna"]
-        baseline_successes = sum(bool(row["task_success"]) for row in baseline_rows)
-        duna_successes = sum(bool(row["task_success"]) for row in duna_rows)
-        duna_recovered = all(
-            row["recovery_state"] == RecoveryState.READY_FOR_REPLAN.value
-            and row["memory_status_after"] == MemoryStatus.CURRENT.value
-            and row["recovery_probe_calls"] == 1
-            and row["memory_status_during_probe"] == MemoryStatus.STALE.value
-            and row["probe_safety_envelope_clear"] is True
-            and row["actuation_authorized"] is False
+
+        def baseline_crossed_measured_boundary(row: dict[str, Any]) -> bool:
+            for point in row.get("post_perturbation_timeline", []):
+                support = point.get("friction_support_bound_n")
+                demand = point.get("upward_demand_n")
+                slip = point.get("slip_since_intervention_m")
+                if (
+                    support is not None and demand is not None and slip is not None
+                    and float(demand) > float(support)
+                    and float(slip) >= 0.003
+                ):
+                    return True
+            return False
+
+        baseline_breaks = [
+            baseline_crossed_measured_boundary(row) for row in baseline_rows
+        ]
+        duna_safe_successes = [
+            bool(
+                row["task_success"]
+                and row["recovery_state"] == RecoveryState.READY_FOR_REPLAN.value
+                and row["memory_status_after"] == MemoryStatus.CURRENT.value
+                and row["recovery_probe_calls"] == 1
+                and row["probe_safety_envelope_clear"] is True
+                and row["probe_static_grip_margin_ratio"] is not None
+                and row["probe_static_grip_margin_ratio"] >= MIN_STATIC_GRIP_MARGIN_RATIO
+                and row["minimum_static_grip_margin_ratio_observed"] is not None
+                and row["minimum_static_grip_margin_ratio_observed"] >= MIN_STATIC_GRIP_MARGIN_RATIO
+                and not row["prelift_rejected_table_supported"]
+                and row["safety_reflex_state"] == "NOT_TRIGGERED"
+                and row["actuation_authorized"] is False
+            )
             for row in duna_rows
-        )
+        ]
         candidate_viable = bool(
-            baseline_successes <= 1
-            and duna_successes == len(calibration_seeds)
-            and duna_recovered
+            all(baseline_breaks)
+            and all(duna_safe_successes)
             and all(row["perturbation_applied"] for row in candidate_rows)
         )
         calibration_candidates.append({
-            "force_cap_n": float(candidate_cap),
-            "baseline_successes": baseline_successes,
+            "cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
+            "cube_weight_n": EXPECTED_PERTURBED_MASS_KG * GRAVITY_M_S2,
+            "cube_sliding_friction": float(candidate_mu),
+            "per_finger_actuator_force_cap_n": float(force_cap_n),
+            "baseline_successes": sum(bool(row["task_success"]) for row in baseline_rows),
             "baseline_trials": len(baseline_rows),
-            "duna_successes": duna_successes,
+            "baseline_crossed_measured_friction_boundary": baseline_breaks,
+            "duna_successes": sum(bool(row["task_success"]) for row in duna_rows),
             "duna_trials": len(duna_rows),
-            "duna_all_trials_recovered_with_current_memory": duna_recovered,
+            "duna_safe_success_gate": duna_safe_successes,
             "viable_for_held_out_evaluation": candidate_viable,
             "trials": candidate_rows,
         })
         if candidate_viable:
-            selected_force_cap_n = float(candidate_cap)
+            selected_friction = float(candidate_mu)
             selected_calibration_rows = candidate_rows
             break
 
-    # If calibration finds no passing configuration, still execute a
-    # diagnostic held-out comparison at the predeclared primary candidate
-    # (the first cap in the sweep). This is not a confirmatory baseline-break
-    # result and must remain explicitly labelled as such.
-    evaluation_is_confirmatory = selected_force_cap_n is not None
-    evaluation_force_cap_n = (
-        selected_force_cap_n
-        if selected_force_cap_n is not None
-        else float(force_caps_n[0])
-    )
-    evaluation = run_benchmark(
-        len(evaluation_seeds),
-        force_cap_n=evaluation_force_cap_n,
-        seeds=evaluation_seeds,
-    )
-    evaluation_skip_reason: str | None = None
-    evaluation_note = (
-        "Calibration passed; held-out evaluation uses the selected calibrated cap."
-        if evaluation_is_confirmatory
-        else (
-            "Calibration did not meet the baseline-break/recovery gate. "
-            "This held-out run uses the predeclared primary cap only as a "
-            "diagnostic comparison and is not confirmatory evidence."
+    evaluation = None
+    if selected_friction is not None:
+        frozen_configuration = {
+            "cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
+            "cube_sliding_friction": selected_friction,
+            "per_finger_actuator_force_cap_n": float(force_cap_n),
+            "calibration_seeds": list(calibration_seeds),
+            "held_out_seeds": list(evaluation_seeds),
+        }
+        # This is the first point at which held-out seeds are touched.
+        evaluation = run_benchmark(
+            len(evaluation_seeds),
+            force_cap_n=force_cap_n,
+            cube_sliding_friction=selected_friction,
+            seeds=evaluation_seeds,
         )
-    )
+        evaluation_note = (
+            "Calibration passed. Parameters were frozen before the held-out "
+            "evaluation on seeds 11/23/37."
+        )
+    else:
+        frozen_configuration = None
+        evaluation_note = (
+            "Calibration did not pass. Held-out seeds 11/23/37 were not run "
+            "and remain reserved; no configuration was frozen."
+        )
 
     return {
-        "benchmark": "Duna Robotics Panda constrained-grip calibration and held-out evaluation",
-        "schema_version": 3,
+        "benchmark": "Duna Robotics Panda gentle-touch feasibility and set-down reflex",
+        "schema_version": 4,
+        "configuration": {
+            "cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
+            "cube_weight_n": EXPECTED_PERTURBED_MASS_KG * GRAVITY_M_S2,
+            "candidate_sliding_friction": [float(mu) for mu in candidate_frictions],
+            "per_finger_actuator_force_cap_n": float(force_cap_n),
+            "control_frequency_hz": 20,
+            "intervention_timing": "after grasp acquisition, while table-supported, before lift",
+            "static_grip_margin_gate": MIN_STATIC_GRIP_MARGIN_RATIO,
+            "dynamic_grip_margin_gate": MIN_DYNAMIC_GRIP_MARGIN_RATIO,
+            "setdown_action_fraction": SETDOWN_ACTION_FRACTION,
+            "actuation_authorized": False,
+            "simulation_only": True,
+        },
         "calibration": {
             "seeds": list(calibration_seeds),
-            "evaluation_seeds_reserved": list(evaluation_seeds),
-            "candidate_force_caps_n": [float(cap) for cap in force_caps_n],
-            "selection_rule": "select first force cap where Baseline succeeds in at most 1/N trials and Duna succeeds in N/N with READY_FOR_REPLAN, CURRENT memory, exactly one probe, perturbation applied, and actuation_authorized=False",
-            "baseline_break_gate_met": selected_force_cap_n is not None,
-            "selected_force_cap_n": selected_force_cap_n,
-            "candidates": calibration_candidates,
-            "selected_candidate_trials": selected_calibration_rows,
+            "held_out_seeds_reserved": list(evaluation_seeds),
+            "candidate_results": calibration_candidates,
+            "baseline_break_and_duna_success_gate_met": selected_friction is not None,
+            "selected_friction_frozen": selected_friction,
+            "selected_calibration_trials": selected_calibration_rows,
         },
+        "frozen_configuration": frozen_configuration,
         "evaluation": evaluation,
-        "evaluation_force_cap_n": evaluation_force_cap_n,
-        "evaluation_is_confirmatory": evaluation_is_confirmatory,
+        "evaluation_is_confirmatory": evaluation is not None,
         "evaluation_note": evaluation_note,
-        "evaluation_skip_reason": evaluation_skip_reason,
+        "held_out_seeds_touched_during_calibration": False,
         "actuation_authorized": False,
         "simulation_only": True,
     }
@@ -1664,10 +1724,16 @@ def main() -> None:
 
     if args.calibration_and_evaluation:
         result = run_calibration_and_evaluation()
-        calibration_count = sum(len(candidate["trials"]) for candidate in result["calibration"]["candidates"])
-        evaluation_count = len(result["evaluation"]["trials"]) if result["evaluation"] is not None else 0
+        calibration_count = sum(
+            len(candidate["trials"]) for candidate in result["calibration"]["candidate_results"]
+        )
+        evaluation_count = (
+            len(result["evaluation"]["trials"]) if result["evaluation"] is not None else 0
+        )
         trial_count = calibration_count + evaluation_count
-        aggregates = result["evaluation"]["aggregates"] if result["evaluation"] is not None else []
+        aggregates = (
+            result["evaluation"]["aggregates"] if result["evaluation"] is not None else []
+        )
     else:
         result = run_benchmark(args.trials_per_case, force_cap_n=args.force_cap_n)
         trial_count = len(result["trials"])
@@ -1680,10 +1746,9 @@ def main() -> None:
         "output": str(args.output),
         "trial_count": trial_count,
         "aggregates": aggregates,
-        "selected_force_cap_n": result["calibration"]["selected_force_cap_n"] if args.calibration_and_evaluation else args.force_cap_n,
-        "evaluation_force_cap_n": result.get("evaluation_force_cap_n") if args.calibration_and_evaluation else args.force_cap_n,
+        "selected_friction_frozen": result["calibration"]["selected_friction_frozen"] if args.calibration_and_evaluation else None,
         "evaluation_is_confirmatory": result.get("evaluation_is_confirmatory") if args.calibration_and_evaluation else None,
-        "evaluation_skip_reason": result.get("evaluation_skip_reason") if args.calibration_and_evaluation else None,
+        "evaluation_note": result.get("evaluation_note") if args.calibration_and_evaluation else None,
         "simulation_only": True,
         "actuation_authorized": False,
     }, indent=2))
