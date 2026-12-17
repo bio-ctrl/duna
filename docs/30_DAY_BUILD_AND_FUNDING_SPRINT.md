@@ -1,4 +1,4 @@
-# Duna — 30-Day Build and Funding-Readiness Sprint
+# Duna Robotics — 30-Day Build and Funding-Readiness Sprint
 
 **Start:** 2026-12-17  
 **Target review:** 2027-01-15  
