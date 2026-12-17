@@ -377,3 +377,11 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Benchmarks and robotics checks:** both repeated-session noise configurations passed; robosuite smoke and paired Panda/UR5e showdown completed. Artifacts: [repeated-session](https://github.com/bio-ctrl/duna/actions/runs/50154556065/artifacts/17162578487) and [manipulation showdown](https://github.com/bio-ctrl/duna/actions/runs/50154556065/artifacts/17162359570).
 - **Invariant audit:** lifecycle values remain PROVISIONAL / CURRENT / STALE / INSUFFICIENT_EVIDENCE; recovery authorization remains fail-closed with `actuation_authorized=False`; units, provenance, and control logic were not intentionally changed.
 - **Validation status: COMPLETE for the migration branch.** PR #1 remains draft/open and unmerged; repository `main` remains unchanged.
+
+
+### 2026-12-17 — DUNA ROBOTICS PRODUCT POSITIONING COPY PROPOSED
+
+- Prepared a documentation-only README update on a dedicated branch, preserving the existing research-stage disclaimer, repository map, development instructions, evidence policy, and all remaining README sections verbatim.
+- The opening positioning uses the requested headline and tagline and describes Duna as a hardware-agnostic physical-memory and tactile-safety layer, including explicit fail-closed behavior through `actuation_authorized=False`.
+- This is product-positioning language, not a claim that the described capabilities have been demonstrated end-to-end. The existing research-stage disclaimer remains unchanged and continues to define current evidence limits.
+- No source code, experiment configuration, measured result, hardware authorization, or technical validation status was changed. `main` remains untouched pending review.
