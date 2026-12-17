@@ -73,3 +73,48 @@ def test_aggregate_summary_keeps_failed_trials_in_denominator():
     assert baseline["mean_slip_distance_m"] == pytest.approx(0.01)
     assert baseline["mean_peak_cube_contact_force_n"] == pytest.approx(3.1)
     assert metis["mean_recovery_steps"] == pytest.approx(10.0)
+
+def test_eef_target_converts_gripper_site_target_through_live_offset():
+    from metis.benchmarks.manipulation_showdown import eef_target_for_gripper_site
+
+    target = eef_target_for_gripper_site(
+        [0.4, -0.1, 0.8],
+        [0.03, 0.0, 0.02],
+    )
+    assert target.tolist() == pytest.approx([0.37, -0.1, 0.78])
+
+
+def test_gripper_friction_proxy_uses_contact_wrench_ratio():
+    from metis.benchmarks.manipulation_showdown import gripper_friction_proxy
+
+    assert gripper_friction_proxy(10.0, 0.8) == pytest.approx(0.08)
+
+
+def test_gripper_friction_proxy_rejects_no_normal_contact():
+    from metis.benchmarks.manipulation_showdown import gripper_friction_proxy
+
+    with pytest.raises(ValueError, match="normal force"):
+        gripper_friction_proxy(0.0, 0.8)
+
+
+def test_gripper_frame_offset_uses_the_named_grip_site_world_position():
+    from types import SimpleNamespace
+    import numpy as np
+
+    from metis.adapters.robosuite import gripper_grasp_site_offset
+
+    model = SimpleNamespace(
+        nsite=1,
+        site=lambda index: SimpleNamespace(name="robot0_right_grip_site"),
+    )
+    data = SimpleNamespace(site_xpos=np.asarray([[0.43, -0.1, 0.82]]))
+    env = SimpleNamespace(
+        sim=SimpleNamespace(
+            model=SimpleNamespace(_model=model),
+            data=SimpleNamespace(_data=data),
+        )
+    )
+    name, offset = gripper_grasp_site_offset(env, [0.4, -0.1, 0.8])
+    assert name == "robot0_right_grip_site"
+    assert offset.tolist() == pytest.approx([0.03, 0.0, 0.02])
+
