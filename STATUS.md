@@ -641,3 +641,11 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - Both jobs completed successfully. This is simulation / CI evidence only; it is not physical-hardware validation.
 - The validated Python package, tests, and workflow were unchanged by the subsequent documentation and STATUS-only commits. A second workflow run against the latest branch head is in progress as a final head-level confirmation.
 - PR #5 remains open against `main`; no merge has been performed.
+
+
+### 2026-12-17 — LATEST PR HEAD VALIDATION CONFIRMED GREEN
+- Final PR-head workflow [50175787287](https://github.com/bio-ctrl/fure-robotics/actions/runs/50175787287) completed successfully on branch commit `5a0f551f4fb64c737807e49f99177d9cee3df924`.
+- Core validation job: Fure package installation, `compileall`, Ruff, `pytest`, standard and high-noise MuJoCo benchmarks, and artifact upload all completed successfully.
+- Robotics job: robotics dependency installation, complete unit suite, robosuite smoke scenarios, Panda gentle-touch calibration / gated held-out evaluation, and artifact upload all completed successfully.
+- Both jobs reported `success`; no failure or pending job remained in this run. The earlier explicit test receipt remains 61 passed.
+- PR #5 remains open for review against `main`; no merge or physical-hardware validation is claimed.
