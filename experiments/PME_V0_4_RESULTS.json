@@ -1,0 +1,134 @@
+{
+  "benchmark": "METIS PME v0.4 adaptive repeated-session benchmark",
+  "verification": {
+    "workflow_run_id": 49967602283,
+    "workflow_url": "https://github.com/bio-ctrl/metis.ai/actions/runs/49967602283",
+    "pytest": "36 passed in 0.44s",
+    "robosuite_smoke": "PASS",
+    "robosuite_version": "1.5.2",
+    "mujoco_robosuite_version": "3.9.0"
+  },
+  "trials_per_noise_level": 30,
+  "sessions_per_trial": 4,
+  "session_masses_kg": {
+    "A_initial": 15.0,
+    "B_unchanged": 15.0,
+    "C_changed": 22.5,
+    "D_unchanged_after_update": 22.5
+  },
+  "probe_design": {
+    "candidate_durations_s": [0.25, 0.5, 0.75, 1.0],
+    "selected_duration_s": {
+      "1e-5": 0.25,
+      "5e-5": 0.5
+    },
+    "force_n": 0.30,
+    "timestep_s": 0.002,
+    "mass_upper_bound_kg": 25.0,
+    "target_relative_uncertainty": 0.05,
+    "predicted_relative_mass_uncertainty_at_25kg": {
+      "noise_5e-5_duration_0.25": 0.1568689633941532,
+      "noise_5e-5_duration_0.5": 0.0279700635081540
+    }
+  },
+  "noise_levels": {
+    "1e-5_m": {
+      "position_noise_std_m": 1e-5,
+      "change_monitor": {
+        "false_stale_events": 0,
+        "unchanged_checks": 60,
+        "false_stale_rate": 0.0,
+        "detected_changes": 30,
+        "changed_checks": 30,
+        "change_detection_recall": 1.0,
+        "median_normalized_residual": 1.1910586522101043
+      },
+      "baselines": {
+        "cold_start": {
+          "mean_probe_episodes_per_four_sessions": 12.0,
+          "mean_probe_seconds_per_four_sessions": 3.0,
+          "mean_absolute_relative_error_percent": 0.9603652711027921,
+          "within_5_percent": 120,
+          "observations": 120
+        },
+        "blind_memory": {
+          "mean_probe_episodes_per_four_sessions": 1.0,
+          "mean_probe_seconds_per_four_sessions": 0.25,
+          "mean_absolute_relative_error_percent": 17.436740374202266,
+          "within_5_percent": 60,
+          "observations": 120
+        },
+        "metis_memory": {
+          "mean_probe_episodes_per_four_sessions": 4.0,
+          "mean_probe_seconds_per_four_sessions": 1.0,
+          "mean_absolute_relative_error_percent": 1.6026842600983657,
+          "within_5_percent": 117,
+          "observations": 120
+        }
+      }
+    },
+    "5e-5_m": {
+      "position_noise_std_m": 5e-5,
+      "change_monitor": {
+        "false_stale_events": 1,
+        "unchanged_checks": 60,
+        "false_stale_rate": 0.016666666666666666,
+        "detected_changes": 30,
+        "changed_checks": 30,
+        "change_detection_recall": 1.0,
+        "median_normalized_residual": 1.304341917859193
+      },
+      "baselines": {
+        "cold_start": {
+          "mean_probe_episodes_per_four_sessions": 12.0,
+          "mean_probe_seconds_per_four_sessions": 3.0,
+          "mean_absolute_relative_error_percent": 5.283583485591307,
+          "within_5_percent": 66,
+          "observations": 120
+        },
+        "blind_memory": {
+          "mean_probe_episodes_per_four_sessions": 1.0,
+          "mean_probe_seconds_per_four_sessions": 0.5,
+          "mean_absolute_relative_error_percent": 17.260173531816022,
+          "within_5_percent": 60,
+          "observations": 120
+        },
+        "metis_memory": {
+          "mean_probe_episodes_per_four_sessions": 4.0,
+          "mean_probe_seconds_per_four_sessions": 2.0,
+          "mean_absolute_relative_error_percent": 1.5869749762379248,
+          "within_5_percent": 119,
+          "observations": 120
+        }
+      }
+    }
+  },
+  "robosuite_smoke": {
+    "robots": ["Panda", "UR5e"],
+    "tasks": ["Lift", "Stack"],
+    "robosuite_version": "1.5.2",
+    "mujoco_version": "3.9.0",
+    "table_friction_profiles": [
+      [1.0, 0.005, 0.0001],
+      [0.05, 0.005, 0.0001]
+    ],
+    "scenarios": [
+      {"robot": "Panda", "task": "Lift", "contact_count_after_step": 4, "observation_fields": 120},
+      {"robot": "UR5e", "task": "Lift", "contact_count_after_step": 12, "observation_fields": 126},
+      {"robot": "Panda", "task": "Stack", "contact_count_after_step": 8, "observation_fields": 146},
+      {"robot": "UR5e", "task": "Stack", "contact_count_after_step": 16, "observation_fields": 152}
+    ],
+    "workflow_run_id": 49967535677,
+    "workflow_url": "https://github.com/bio-ctrl/metis.ai/actions/runs/49967535677",
+    "claim_boundary": "Headless simulator reset and zero-action step only. No successful manipulation, slip recovery, physical hardware or sim-to-real result is claimed."
+  },
+  "interpretation_limits": [
+    "The mass benchmark is one free rigid body, one-dimensional, zero gravity, no contacts, known force.",
+    "Probe duration changes by noise level; both probe count and total simulated probe time are reported.",
+    "The mass upper bound is a declared test envelope, not hidden simulator ground truth for the selector.",
+    "30 trials per noise level are not enough to estimate production false-alarm rates confidently.",
+    "The 1D static/kinetic friction model is a test surrogate, not a calibrated multi-body contact simulator.",
+    "Robosuite table friction is a three-component Coulomb contact profile, not separate static and kinetic coefficients.",
+    "No real robot, vision, tactile inference, hardware transfer, end-to-end latency, or certified control safety has been demonstrated."
+  ]
+}
