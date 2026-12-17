@@ -919,45 +919,164 @@ def run_trial(
                         recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
                         failure_reason = lift_aborted_reason
 
-            if perturbation_applied and (method == "Baseline" or recovery_state in {
-                RecoveryState.READY.value,
-                RecoveryState.READY_FOR_REPLAN.value,
-            }):
-                eef_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
-                _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_start)
+            if (
+                perturbation_applied
+                and (
+                    method == "Baseline"
+                    or recovery_state in {
+                        RecoveryState.READY.value,
+                        RecoveryState.READY_FOR_REPLAN.value,
+                    }
+                )
+            ):
+                eef_start = np.asarray(
+                    observation["robot0_eef_pos"], dtype=float
+                ).copy()
+                _, live_pad_offset = gripper_fingerpad_center_offset(
+                    env, eef_start
+                )
                 lift_start = eef_start + live_pad_offset
                 remaining_lift_height = max(
                     0.0,
                     LIFT_HEIGHT_M - PERTURBATION_CHECKPOINT_M - 0.02,
                 )
-                lift_target = lift_start + np.array([0.0, 0.0, remaining_lift_height])
+                lift_target = lift_start + np.array(
+                    [0.0, 0.0, remaining_lift_height]
+                )
                 action_fraction = lift_action_fraction
+                previous_vertical_action = 0.0
+                lift_aborted = False
+
                 for _ in range(100):
-                    eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                    _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                    eef_now = np.asarray(
+                        observation["robot0_eef_pos"], dtype=float
+                    )
+                    _, live_pad_offset = gripper_fingerpad_center_offset(
+                        env, eef_now
+                    )
                     current_pad_center = eef_now + live_pad_offset
-                    if float(np.linalg.norm(lift_target - current_pad_center)) <= 0.008:
+                    if float(
+                        np.linalg.norm(lift_target - current_pad_center)
+                    ) <= 0.008:
                         break
-                    step(_position_action(
+
+                    lift_action = _position_action(
                         env,
                         observation,
                         lift_target,
                         gripper_command=GRIPPER_CLOSE_COMMAND,
                         max_action_fraction=action_fraction,
-                    ))
-                    update_slip()
-                # Hold the terminal pose long enough to distinguish a stable
-                # lift from a transient crossing of the task's height threshold.
-                eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
-                _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
-                hold_pose = eef_now + live_pad_offset
-                for _ in range(10):
-                    step(_position_action(
-                        env, observation, hold_pose,
-                        gripper_command=GRIPPER_CLOSE_COMMAND, max_action_fraction=0.25
-                    ))
-                    update_slip()
-                lift_completed = bool(env._check_success())
+                    )
+                    if (
+                        method == "Duna"
+                        and recovery_state == RecoveryState.READY_FOR_REPLAN.value
+                    ):
+                        lift_action[2] = slew_limit_normalized_action(
+                            previous_vertical_action,
+                            float(lift_action[2]),
+                            max_delta_per_step=LIFT_ACTION_SLEW_PER_STEP,
+                        )
+                        previous_vertical_action = float(lift_action[2])
+
+                    step(lift_action)
+                    trace_row = record_recovery_step(
+                        "remaining_lift" if method == "Duna" else "baseline_blind_lift",
+                        lift_action,
+                    )
+
+                    if (
+                        method == "Duna"
+                        and recovery_state == RecoveryState.READY_FOR_REPLAN.value
+                        and (
+                            float(trace_row["slip_since_intervention_m"])
+                            >= SLIP_TRIGGER_M
+                            or not trace_row["both_fingerpads_contacting_cube"]
+                        )
+                    ):
+                        lift_aborted = True
+                        lift_aborted_reason = (
+                            "post-probe lift aborted: slip reached 1 mm or a "
+                            "fingerpad lost cube contact"
+                        )
+                        memory.set_latest_status(
+                            object_id,
+                            "contact_friction_utilization",
+                            MemoryStatus.STALE,
+                        )
+                        memory.save()
+                        memory_status_after = MemoryStatus.STALE.value
+                        recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                        failure_reason = lift_aborted_reason
+
+                        # Stop requesting upward movement. Keep the close
+                        # command while holding the current arm pose in sim.
+                        eef_hold = np.asarray(
+                            observation["robot0_eef_pos"], dtype=float
+                        )
+                        _, hold_offset = gripper_fingerpad_center_offset(
+                            env, eef_hold
+                        )
+                        abort_hold_action = _position_action(
+                            env,
+                            observation,
+                            eef_hold + hold_offset,
+                            gripper_command=GRIPPER_CLOSE_COMMAND,
+                            max_action_fraction=0.0,
+                        )
+                        step(abort_hold_action)
+                        record_recovery_step("slip_abort_hold", abort_hold_action)
+                        break
+
+                if not lift_aborted:
+                    # Terminal hold continues the same step-level safety
+                    # monitor instead of relying only on the final task flag.
+                    eef_now = np.asarray(
+                        observation["robot0_eef_pos"], dtype=float
+                    ).copy()
+                    _, live_pad_offset = gripper_fingerpad_center_offset(
+                        env, eef_now
+                    )
+                    hold_pose = eef_now + live_pad_offset
+                    for _ in range(10):
+                        hold_action = _position_action(
+                            env,
+                            observation,
+                            hold_pose,
+                            gripper_command=GRIPPER_CLOSE_COMMAND,
+                            max_action_fraction=0.25,
+                        )
+                        step(hold_action)
+                        trace_row = record_recovery_step(
+                            "terminal_hold" if method == "Duna" else "baseline_terminal_hold",
+                            hold_action,
+                        )
+                        if (
+                            method == "Duna"
+                            and recovery_state == RecoveryState.READY_FOR_REPLAN.value
+                            and (
+                                float(trace_row["slip_since_intervention_m"])
+                                >= SLIP_TRIGGER_M
+                                or not trace_row["both_fingerpads_contacting_cube"]
+                            )
+                        ):
+                            lift_aborted = True
+                            lift_aborted_reason = (
+                                "terminal hold aborted: slip reached 1 mm or a "
+                                "fingerpad lost cube contact"
+                            )
+                            memory.set_latest_status(
+                                object_id,
+                                "contact_friction_utilization",
+                                MemoryStatus.STALE,
+                            )
+                            memory.save()
+                            memory_status_after = MemoryStatus.STALE.value
+                            recovery_state = RecoveryState.HUMAN_REVIEW_REQUIRED.value
+                            failure_reason = lift_aborted_reason
+                            break
+
+                if not lift_aborted:
+                    lift_completed = bool(env._check_success())
             else:
                 failure_reason = failure_reason or "controller held after fail-closed recovery outcome"
 
@@ -1014,6 +1133,18 @@ def run_trial(
             "memory_status_during_probe": memory_status_during_probe,
             "probe_safety_envelope_clear": probe_safety_envelope_clear,
             "recovery_reason": recovery_reason,
+            "contact_ratio_spike_detected": contact_ratio_spike_detected,
+            "probe_max_slip_m": float(probe_max_slip_m),
+            "probe_max_slip_mm": float(probe_max_slip_m * 1000.0),
+            "post_probe_stabilization_steps": stabilization_steps,
+            "post_probe_stabilization_duration_s": stabilization_steps / 20.0,
+            "post_probe_stabilization_success": stabilization_success,
+            "lift_action_slew_per_step": (
+                LIFT_ACTION_SLEW_PER_STEP
+                if method == "Duna" and recovery_probe_calls else None
+            ),
+            "lift_aborted_reason": lift_aborted_reason,
+            "post_perturbation_timeline": post_perturbation_timeline,
             "post_perturbation_slip_distance_m": float(max_slip_after_perturbation),
             "recovery_probe_calls": recovery_probe_calls,
             "recovery_steps": recovery_steps,
@@ -1073,7 +1204,7 @@ def run_benchmark(
             "robots": ["Panda"],
             "methods": {
                 "Baseline": "matched grasp and 40 mm pre-perturbation ascent; fixed full-speed continuation without anomaly recovery",
-                "Duna": "matched grasp and ascent; post-perturbation slip/residual monitor; one bounded contact-wrench probe; utilization-responsive remaining-lift action fraction",
+                "Duna": "matched grasp and ascent; 1 mm slip / 10% symmetric contact-residual trigger; bounded probe; 0.20 s full-close stabilization; slew-limited lift with per-step contact and actuator monitoring",
             },
             "trials_per_method": len(selected_seeds),
             "seeds": selected_seeds,
@@ -1087,6 +1218,10 @@ def run_benchmark(
             "panda_per_finger_actuator_force_cap_n": float(force_cap_n),
             "friction_probe_duration_s": PROBE_DURATION_S,
             "slip_trigger_threshold_m": SLIP_TRIGGER_M,
+            "probe_slip_envelope_m": PROBE_SLIP_ENVELOPE_M,
+            "contact_ratio_change_trigger_fraction": CONTACT_RATIO_CHANGE_TRIGGER,
+            "grip_stabilization_duration_s": GRIP_STABILIZATION_DURATION_S,
+            "lift_action_slew_per_step": LIFT_ACTION_SLEW_PER_STEP,
             "lift_height_m": LIFT_HEIGHT_M,
             "baseline_lift_action_fraction": BASELINE_LIFT_ACTION_FRACTION,
             "duna_min_lift_action_fraction": MIN_DUNA_LIFT_ACTION_FRACTION,
@@ -1110,11 +1245,11 @@ def run_benchmark(
             "The 4x mass and inertia change from 0.05 kg to 0.20 kg, cube sliding-friction setting, and finger-actuator force limits are simulator model interventions.",
             "The requested 40 mm checkpoint is measured from the post-grasp finger-pad midpoint before the payload/friction/force-cap interventions.",
             "Duna observes the changed contact proxy and begins its bounded probe immediately after the intervention, before additional lift motion; Baseline continues at full normalized action fraction.",
-            "The bounded 0.10 s probe uses two 0.5 mm simulated upward increments at 5% action fraction; evidence is rejected if contact is unavailable, measurements are non-finite, or post-change slip exceeds the declared 9 mm envelope.",
+            "The bounded 0.10 s probe is a static hold with two 20 Hz samples; evidence is rejected if either fingerpad loses cube contact, measurements are non-finite, or slip exceeds the explicit 3 mm probe envelope.",
             "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
             "The configured 0.08 cube sliding-friction value is applied using elevated cube-geom priority; per-contact effective sliding coefficients are logged to avoid MuJoCo's default equal-priority maximum-friction mixing masking the intervention.",
             "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
-            "The bounded probe is simulation-only and holds the current EEF target for 0.10 s with no commanded displacement while sampling contact wrenches. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
+            "The bounded probe is simulation-only and holds the current EEF target for 0.10 s with no commanded displacement while sampling contact wrenches. Accepted CURRENT evidence is followed by a 0.20 s in-place stabilization using the existing +1.0 close command within the configured per-finger actuator cap, then a normalized vertical action slew limit of 0.04 per 20 Hz step. Slip or pad-contact loss aborts further lift motion and invalidates the cached estimate. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
             "The stored contact-friction utilization is a derived inverse contact-wrench-ratio susceptibility index, not a calibrated material coefficient or a direct force sensor measurement.",
             "Duna's utilization-responsive action fraction is an experimental simulated policy, not a validated safety controller or physical grasp-force controller.",
             "All failed grasps, missed checkpoints, failed probes, and failed lifts remain in the trial output and denominators.",
