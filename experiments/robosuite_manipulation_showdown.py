@@ -1,14 +1,14 @@
-"""Paired, simulation-only robosuite Lift comparison for Duna Robotics.
+"""Panda-only, simulation-only constrained-grip Lift comparison for Duna.
 
-The experiment gives Baseline and Duna the same seeded initial conditions.
-After a simulator-confirmed grasp, both receive a 4x payload-mass change and
-a low-friction cube-surface intervention. Duna monitors object-to-EEF slip
-and finger-pad contact-wrench ratios, then uses a bounded simulated contact
-probe to update a friction proxy before adapting its lift trajectory.
+Matched Baseline and Duna trials grasp the same seeded Lift cube, begin a
+common ascent, and receive a 4x payload / low-friction / gripper-effort-limit
+intervention at the 40 mm lift checkpoint. Duna monitors relative slip and
+finger-pad contact-wrench utilization, then may request one bounded simulated
+probe and replan the remaining lift.
 
-The force-ratio estimate is a simulation contact residual, not a calibrated
-material coefficient or a physical force/torque sensor measurement. No
-physical robot driver or hardware actuation path exists in this experiment.
+The force-ratio estimate is a MuJoCo contact-wrench proxy, not a calibrated
+material coefficient or physical force/torque sensor measurement. No physical
+robot driver or hardware actuation path exists.
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from duna.benchmarks.manipulation_showdown import (
     validate_matched_initial_conditions,
     eef_target_for_gripper_pad_center,
     gripper_friction_proxy,
+    utilization_adjusted_lift_fraction,
 )
 from duna.recovery.loop import (
     ProbeMeasurement,
@@ -39,16 +40,21 @@ from duna.recovery.loop import (
     SimulationRecoveryLoop,
 )
 
-ROBOTS = ("Panda", "UR5e")
-METHODS = ("Baseline", "METIS")
+ROBOTS = ("Panda",)
+METHODS = ("Baseline", "Duna")
 DEFAULT_SEEDS = (11, 23, 37)
+CALIBRATION_SEEDS = (101, 103, 107)
+CANDIDATE_FORCE_CAPS_N = (14.0, 12.0, 10.0)
 MASS_MULTIPLIER = 4.0
+EXPECTED_PERTURBED_MASS_KG = 0.20
+PERTURBATION_CHECKPOINT_M = 0.04
 PROBE_EFFORT_FRACTION = 0.05
 PROBE_DURATION_S = 0.10
 FRICTION_AFTER = 0.08
+GRIPPER_FORCE_CAP_N = 14.0
 SLIP_TRIGGER_M = 0.003
 BASELINE_LIFT_ACTION_FRACTION = 1.0
-MIN_METIS_LIFT_ACTION_FRACTION = 0.25
+MIN_DUNA_LIFT_ACTION_FRACTION = 0.25
 GRIPPER_OPEN_COMMAND = -1.0
 GRIPPER_CLOSE_COMMAND = 1.0
 LIFT_HEIGHT_M = 0.16
@@ -118,6 +124,50 @@ def _set_cube_surface_friction(env: Any, sliding_friction: float) -> float:
     model.geom_friction[geom_ids, 0] = float(sliding_friction)
     env.sim.forward()
     return float(np.mean(original))
+
+
+def _set_panda_gripper_force_cap(
+    env: Any,
+    force_cap_n: float,
+) -> tuple[list[str], list[list[float]]]:
+    """Cap both Panda finger actuator forces in the MuJoCo model.
+
+    This modifies the simulator model only. The actuator limit is not a
+    calibrated fingertip-force reading or a physical hardware safety limit.
+    """
+    cap = float(force_cap_n)
+    if not np.isfinite(cap) or cap <= 0:
+        raise ValueError("Panda gripper force cap must be finite and positive")
+
+    model = env.sim.model._model
+    actuator_ids: list[int] = []
+    actuator_names: list[str] = []
+    for index in range(int(model.nu)):
+        name = str(model.actuator(index).name)
+        normalized = name.lower()
+        if "gripper" in normalized and (
+            "finger_joint1" in normalized or "finger_joint2" in normalized
+        ):
+            actuator_ids.append(index)
+            actuator_names.append(name)
+
+    if len(actuator_ids) != 2:
+        raise RuntimeError(
+            "expected exactly two Panda gripper finger actuators, "
+            f"found {len(actuator_ids)}: {actuator_names}"
+        )
+
+    force_limited = np.asarray(model.actuator_forcelimited, dtype=bool)[actuator_ids]
+    if not bool(np.all(force_limited)):
+        raise RuntimeError(
+            "both Panda finger actuators must already be force-limited in the model"
+        )
+
+    original_ranges = np.asarray(model.actuator_forcerange, dtype=float)[actuator_ids].copy()
+    model.actuator_forcerange[actuator_ids, 0] = -cap
+    model.actuator_forcerange[actuator_ids, 1] = cap
+    env.sim.forward()
+    return actuator_names, original_ranges.tolist()
 
 
 def _gripper_cube_friction_proxy(env: Any, cube_body_id: int) -> float | None:
@@ -206,7 +256,13 @@ def _make_env(robot: str, seed: int) -> Any:
     )
 
 
-def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
+def run_trial(
+    robot: str,
+    method: str,
+    seed: int,
+    *,
+    gripper_force_cap_n: float = GRIPPER_FORCE_CAP_N,
+) -> dict[str, Any]:
     """Run one seeded, closed-loop grasp / perturb / lift trial."""
     import robosuite
 
@@ -237,6 +293,11 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     friction_before: float | None = None
     friction_after: float | None = None
     friction_perturbation_applied = False
+    gripper_force_cap_applied = False
+    gripper_force_cap_actuator_names: list[str] = []
+    gripper_force_cap_original_ranges: list[list[float]] = []
+    perturbation_checkpoint_reached = False
+    perturbation_checkpoint_height_m: float | None = None
     friction_proxy_before: float | None = None
     friction_proxy_at_event: float | None = None
     friction_estimate_after: float | None = None
@@ -339,27 +400,17 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
         ).copy()
 
         if grasp_acquired:
-            # Both controllers begin from the same conservative default
-            # trajectory; Duna changes it only after valid residual evidence.
+            # Capture the pre-intervention contact-utilization estimate and
+            # nominal payload, then perform a common 40 mm lift before any
+            # perturbation. The force cap and dynamics changes occur at the
+            # same mid-lift checkpoint in both matched environments.
             lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
             body_id = int(env.cube_body_id)
             friction_proxy_before = _gripper_cube_friction_proxy(env, body_id)
             mass_before = float(env.sim.model.body_mass[body_id])
             inertia_before = np.asarray(env.sim.model.body_inertia[body_id], dtype=float).copy()
             mass_after = mass_before * MASS_MULTIPLIER
-            # Controlled simulator intervention: scale the cube body's mass
-            # and inertia together so geometry and center of mass are unchanged.
-            env.sim.model.body_mass[body_id] = mass_after
-            env.sim.model.body_inertia[body_id] = inertia_before * MASS_MULTIPLIER
-            env.sim.forward()
-            perturbation_applied = True
 
-            friction_before = _set_cube_surface_friction(env, FRICTION_AFTER)
-            friction_after = FRICTION_AFTER
-            friction_perturbation_applied = True
-
-            # Both methods receive the same low-speed diagnostic lift. A
-            # physical slip residual is measured before their policies diverge.
             def update_slip() -> None:
                 nonlocal max_slip
                 object_now = np.asarray(observation["cube_pos"], dtype=float)
@@ -369,36 +420,77 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     relative_slip_distance(grasp_relative, object_now, eef_now),
                 )
 
-            _, current_pad_offset = gripper_fingerpad_center_offset(
-                env, observation["robot0_eef_pos"]
-            )
-            diagnostic_pad_start = (
-                np.asarray(observation["robot0_eef_pos"], dtype=float) + current_pad_offset
-            )
-            diagnostic_lift_target = diagnostic_pad_start + np.array([0.0, 0.0, 0.02])
-            for _ in range(12):
+            _, start_pad_offset = gripper_fingerpad_center_offset(env, observation["robot0_eef_pos"])
+            start_pad_center = np.asarray(observation["robot0_eef_pos"], dtype=float) + start_pad_offset
+            checkpoint_target = start_pad_center + np.array([0.0, 0.0, PERTURBATION_CHECKPOINT_M])
+            for _ in range(100):
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
                 _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
                 current_pad_center = eef_now + live_pad_offset
-                if float(np.linalg.norm(diagnostic_lift_target - current_pad_center)) <= 0.002:
+                if float(np.linalg.norm(checkpoint_target - current_pad_center)) <= 0.003:
                     break
                 step(_position_action(
-                    env, observation, diagnostic_lift_target,
+                    env, observation, checkpoint_target,
                     gripper_command=GRIPPER_CLOSE_COMMAND,
-                    max_action_fraction=0.35,
+                    max_action_fraction=BASELINE_LIFT_ACTION_FRACTION,
                 ))
                 update_slip()
 
-            friction_proxy_at_event = _gripper_cube_friction_proxy(env, body_id)
+            eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+            _, checkpoint_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+            checkpoint_pad_center = eef_now + checkpoint_pad_offset
+            perturbation_checkpoint_height_m = float(checkpoint_pad_center[2] - start_pad_center[2])
+            perturbation_checkpoint_reached = bool(
+                perturbation_checkpoint_height_m >= PERTURBATION_CHECKPOINT_M - 0.008
+            )
 
-            if method == "METIS" and friction_proxy_before is None:
+            if not perturbation_checkpoint_reached:
+                failure_reason = (
+                    "40 mm mid-lift perturbation checkpoint was not reached; "
+                    "the perturbation was not applied"
+                )
+            else:
+                env.sim.model.body_mass[body_id] = mass_after
+                env.sim.model.body_inertia[body_id] = inertia_before * MASS_MULTIPLIER
+                env.sim.forward()
+
+                friction_before = _set_cube_surface_friction(env, FRICTION_AFTER)
+                friction_after = FRICTION_AFTER
+                friction_perturbation_applied = True
+
+                (
+                    gripper_force_cap_actuator_names,
+                    gripper_force_cap_original_ranges,
+                ) = _set_panda_gripper_force_cap(env, gripper_force_cap_n)
+                gripper_force_cap_applied = True
+                perturbation_applied = True
+
+                # Both methods receive an identical post-intervention
+                # diagnostic ascent. The policy may diverge only afterward.
+                diagnostic_lift_target = checkpoint_pad_center + np.array([0.0, 0.0, 0.02])
+                for _ in range(12):
+                    eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                    _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                    current_pad_center = eef_now + live_pad_offset
+                    if float(np.linalg.norm(diagnostic_lift_target - current_pad_center)) <= 0.002:
+                        break
+                    step(_position_action(
+                        env, observation, diagnostic_lift_target,
+                        gripper_command=GRIPPER_CLOSE_COMMAND,
+                        max_action_fraction=BASELINE_LIFT_ACTION_FRACTION,
+                    ))
+                    update_slip()
+
+                friction_proxy_at_event = _gripper_cube_friction_proxy(env, body_id)
+
+            if perturbation_applied and method == "Duna" and friction_proxy_before is None:
                 recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
                 memory_status_after = MemoryStatus.STALE.value
                 failure_reason = (
                     "Duna recovery failed closed: no pre-intervention finger-pad "
                     "contact-wrench ratio was available to initialize comparable memory"
                 )
-            elif method == "METIS":
+            elif perturbation_applied and method == "Duna":
                 memory_path = Path(".duna_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
@@ -498,12 +590,12 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     if friction_estimate_after is None or friction_proxy_before is None:
                         failure_reason = "Duna recovery did not provide an updated contact-friction-utilization estimate"
                     else:
-                        ratio = max(friction_estimate_after, 1e-6) / max(friction_proxy_before, 1e-6)
-                        lift_action_fraction = float(np.clip(
-                            np.sqrt(ratio),
-                            MIN_METIS_LIFT_ACTION_FRACTION,
-                            BASELINE_LIFT_ACTION_FRACTION,
-                        ))
+                        lift_action_fraction = utilization_adjusted_lift_fraction(
+                            friction_proxy_before,
+                            friction_estimate_after,
+                            minimum_fraction=MIN_DUNA_LIFT_ACTION_FRACTION,
+                            maximum_fraction=BASELINE_LIFT_ACTION_FRACTION,
+                        )
                 elif recovery_decision.state is RecoveryState.READY:
                     memory_status_after = MemoryStatus.CURRENT.value
                     friction_estimate_after = float(friction_proxy_before)
@@ -513,10 +605,10 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                         + recovery_decision.reason
                     )
 
-            if method == "Baseline" or recovery_state in {
+            if perturbation_applied and (method == "Baseline" or recovery_state in {
                 RecoveryState.READY.value,
                 RecoveryState.READY_FOR_REPLAN.value,
-            }:
+            }):
                 eef_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
                 _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_start)
                 lift_start = eef_start + live_pad_offset
@@ -570,12 +662,19 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             "friction_before": friction_before,
             "friction_after": friction_after,
             "friction_perturbation_applied": friction_perturbation_applied,
+            "gripper_force_cap_n": float(gripper_force_cap_n) if gripper_force_cap_applied else None,
+            "gripper_force_cap_applied": gripper_force_cap_applied,
+            "gripper_force_cap_actuator_names": gripper_force_cap_actuator_names,
+            "gripper_force_cap_original_ranges_n": gripper_force_cap_original_ranges,
+            "perturbation_checkpoint_required_m": PERTURBATION_CHECKPOINT_M,
+            "perturbation_checkpoint_height_m": perturbation_checkpoint_height_m,
+            "perturbation_checkpoint_reached": perturbation_checkpoint_reached,
             "contact_friction_utilization_before": friction_proxy_before,
             "contact_friction_utilization_at_event": friction_proxy_at_event,
             "contact_friction_utilization_estimate_after": friction_estimate_after,
             "probe_measurement_source": (
                 "MuJoCo finger-pad/cube contact-wrench ratio proxy"
-                if method == "METIS" and recovery_probe_calls else "NOT_USED"
+                if method == "Duna" and recovery_probe_calls else "NOT_USED"
             ),
             "gripper_grip_site_name": gripper_site_name,
             "eef_to_gripper_site_offset_at_reset_m": gripper_site_offset_at_reset,
@@ -613,111 +712,196 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
         env.close()
 
 
-def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
+def run_benchmark(
+    trials_per_case: int = 3,
+    *,
+    force_cap_n: float = GRIPPER_FORCE_CAP_N,
+    seeds: tuple[int, ...] | list[int] | None = None,
+) -> dict[str, Any]:
+    """Run matched Panda-only Baseline/Duna trials at one fixed force cap."""
     if trials_per_case < 1:
         raise ValueError("trials_per_case must be at least one")
-    seeds = list(DEFAULT_SEEDS[:trials_per_case])
-    if trials_per_case > len(seeds):
-        seeds.extend(range(100, 100 + trials_per_case - len(seeds)))
+    if seeds is None:
+        selected_seeds = list(DEFAULT_SEEDS[:trials_per_case])
+        if trials_per_case > len(selected_seeds):
+            selected_seeds.extend(range(100, 100 + trials_per_case - len(selected_seeds)))
+    else:
+        selected_seeds = [int(seed) for seed in seeds]
+        if len(selected_seeds) != trials_per_case:
+            raise ValueError("seed count must equal trials_per_case")
 
     rows: list[dict[str, Any]] = []
-    for robot in ROBOTS:
-        for seed in seeds:
-            # Each method receives a fresh env with the same explicit seed.
-            for method in METHODS:
-                rows.append(run_trial(robot, method, seed))
+    for seed in selected_seeds:
+        for method in METHODS:
+            rows.append(run_trial("Panda", method, seed, gripper_force_cap_n=force_cap_n))
 
     validate_matched_initial_conditions(rows)
     return {
-        "benchmark": "Duna Robotics robosuite closed-loop Lift showdown",
-        "schema_version": 1,
+        "benchmark": "Duna Robotics Panda constrained-grip robosuite Lift showdown",
+        "schema_version": 2,
         "configuration": {
             "robosuite_environment": "Lift",
-            "robots": list(ROBOTS),
+            "robots": ["Panda"],
             "methods": {
-                "Baseline": "same gripper-site closed-loop grasp and diagnostic lift; fixed fast lift with no recovery",
-                "METIS": (
-                    "same initial approach and diagnostic lift; contact-residual/slip-triggered "
-                    "SimulationRecoveryLoop; bounded 0.10 s contact-wrench probe; "
-                    "downstream lift scaling uses the updated friction proxy"
-                ),
+                "Baseline": "matched grasp and 40 mm pre-perturbation ascent; fixed full-speed continuation without anomaly recovery",
+                "Duna": "matched grasp and ascent; post-perturbation slip/residual monitor; one bounded contact-wrench probe; utilization-responsive remaining-lift action fraction",
             },
-            "trials_per_robot_method": len(seeds),
-            "seeds": seeds,
+            "trials_per_method": len(selected_seeds),
+            "seeds": selected_seeds,
             "control_frequency_hz": 20,
             "mass_multiplier": MASS_MULTIPLIER,
+            "expected_perturbed_cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
             "cube_sliding_friction_after_shift": FRICTION_AFTER,
+            "perturbation_checkpoint_height_m": PERTURBATION_CHECKPOINT_M,
+            "panda_per_finger_actuator_force_cap_n": float(force_cap_n),
             "friction_probe_duration_s": PROBE_DURATION_S,
             "slip_trigger_threshold_m": SLIP_TRIGGER_M,
             "lift_height_m": LIFT_HEIGHT_M,
             "baseline_lift_action_fraction": BASELINE_LIFT_ACTION_FRACTION,
-            "metis_min_lift_action_fraction": MIN_METIS_LIFT_ACTION_FRACTION,
-            "gripper_action_convention": "open=-1.0, close=+1.0",
+            "duna_min_lift_action_fraction": MIN_DUNA_LIFT_ACTION_FRACTION,
             "probe_duration_s": PROBE_DURATION_S,
             "probe_effort_fraction": PROBE_EFFORT_FRACTION,
-            "slip_definition": (
-                "maximum norm of (cube_position - eef_position) minus its captured "
-                "post-grasp reference vector, measured during lift and terminal hold"
-            ),
-            "object_displacement_definition": (
-                "Euclidean distance between final and reset cube center positions"
-            ),
-            "peak_contact_force_definition": (
-                "maximum norm of the first three components of MuJoCo contactForce "
-                "over all contact pairs and all simulation steps in the trial"
-            ),
-            "peak_cube_contact_force_definition": (
-                "maximum norm of MuJoCo contactForce over contact pairs involving "
-                "the cube body; reported separately from all-scene contacts"
-            ),
-            "controller_input_ref_frame": "world; matches Cartesian deltas generated by the benchmark",
-            "recovery_latency_definition": (
-                "simulation steps consumed by bounded probe divided by 20 Hz; "
-                "not wall-clock latency"
-            ),
-            "initial_condition_matching": "separate fresh environments, same robot and explicit seed; positions compared at atol=1e-8 m",
-            "shared_pre_policy_diagnostic": "both methods perform the same 20 mm low-speed lift after the matched payload/friction intervention",
-            "gripper_target_frame": "live midpoint of finger-pad collision geoms with UR5e-only world-axis alignment from live opening and extension vectors",
+            "gripper_action_convention": "open=-1.0, close=+1.0",
+            "slip_definition": "maximum norm of (cube_position - eef_position) minus its captured post-grasp reference vector, measured from grasp through terminal hold",
+            "contact_utilization_definition": "sum of tangential finger-pad/cube MuJoCo contact-wrench components divided by summed absolute normal components; dimensionless proxy, not material friction coefficient",
+            "recovery_latency_definition": "probe simulation steps divided by 20 Hz; not wall-clock latency",
+            "initial_condition_matching": "separate fresh Panda Lift environments with identical explicit seeds; initial cube and EEF positions checked at atol=1e-8 m",
+            "force_cap_definition": "MuJoCo actuator_forcerange set to [-cap,+cap] for both Panda finger position actuators at the 40 mm checkpoint; not a calibrated fingertip normal-force measurement",
         },
         "trials": rows,
         "aggregates": summarize_trials(rows),
         "interpretation_limits": [
-            "This is a robosuite / MuJoCo simulation experiment only; no physical arm is connected.",
-            "The mass change is an explicit MuJoCo model intervention applied only after the simulator grasp predicate succeeds.",
-            "The payload and cube sliding-friction changes are explicit MuJoCo model interventions applied only after the simulator grasp predicate succeeds.",
-            "Cartesian grasp, probe, and lift targets use the live midpoint of the finger-pad collision geoms; the gripper grip_site is retained as a separate actuation-reference diagnostic.",
-            "UR5e receives a bounded pre-grasp orientation alignment computed from live finger-pad geometry. The same correction is applied to Baseline and METIS, with up to 40 small OSC increments and its residual logged; this correction remains under evaluation.",
-            "The METIS prior and re-probe estimate the same tangential/normal finger-pad contact-wrench utilization ratio, measured before and after the intervention. This is not the cube's material friction coefficient, nor a calibrated physical force/torque sensor measurement.",
-            "METIS's downstream action scaling is a slower simulated Cartesian trajectory based on the contact proxy; it is not a verified safety controller or physical grasp-force adaptation.",
-            "Contact forces are MuJoCo contact-pair forces, not calibrated physical force/torque sensor measurements.",
-            "Slip is estimated from object-to-end-effector relative-pose drift; it is not tactile slip classification.",
-            "A task success is the robosuite Lift task height predicate after a 10-step terminal hold; no reward-only success inference is used.",
-            "All failed grasps and failed lifts remain in the denominator and are included in per-trial output.",
-            "This run uses the combined payload plus low-friction perturbation requested as an alternative to a fragile-object damage regime; deformable-object crushing and calibrated gripper-force limits are not modeled.",
-            "No sim-to-real transfer, safety certification, or unattended hardware operation is claimed.",
+            "This is a robosuite / MuJoCo Panda simulation experiment only; no physical arm is connected.",
+            "The 4x mass and inertia change, cube sliding-friction setting, and finger-actuator force limits are simulator model interventions.",
+            "The requested 40 mm checkpoint is measured from the post-grasp finger-pad midpoint before the payload/friction/force-cap interventions.",
+            "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
+            "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
+            "The bounded probe is simulation-only. READY_FOR_REPLAN is a planning recommendation; actuation_authorized remains false.",
+            "Duna's utilization-responsive action fraction is an experimental simulated policy, not a validated safety controller or physical grasp-force controller.",
+            "All failed grasps, missed checkpoints, failed probes, and failed lifts remain in the trial output and denominators.",
+            "No sim-to-real transfer, physical robot performance, safety certification, or unattended hardware operation is claimed.",
         ],
+    }
+
+
+def run_calibration_and_evaluation(
+    *,
+    calibration_seeds: tuple[int, ...] = CALIBRATION_SEEDS,
+    evaluation_seeds: tuple[int, ...] = DEFAULT_SEEDS,
+    force_caps_n: tuple[float, ...] = CANDIDATE_FORCE_CAPS_N,
+) -> dict[str, Any]:
+    """Calibrate only on disjoint seeds, then run one held-out paired evaluation."""
+    calibration_seeds = tuple(int(seed) for seed in calibration_seeds)
+    evaluation_seeds = tuple(int(seed) for seed in evaluation_seeds)
+    if not calibration_seeds or not evaluation_seeds:
+        raise ValueError("calibration and evaluation seed sets must be non-empty")
+    overlap = sorted(set(calibration_seeds) & set(evaluation_seeds))
+    if overlap:
+        raise ValueError(f"calibration and evaluation seeds overlap: {overlap}")
+    if not force_caps_n or any(not np.isfinite(float(cap)) or float(cap) <= 0 for cap in force_caps_n):
+        raise ValueError("candidate force caps must be finite and positive")
+
+    calibration_candidates: list[dict[str, Any]] = []
+    selected_force_cap_n: float | None = None
+    selected_calibration_rows: list[dict[str, Any]] = []
+    for candidate_cap in force_caps_n:
+        candidate_rows = [
+            run_trial("Panda", method, seed, gripper_force_cap_n=float(candidate_cap))
+            for seed in calibration_seeds
+            for method in METHODS
+        ]
+        validate_matched_initial_conditions(candidate_rows)
+        baseline_rows = [row for row in candidate_rows if row["method"] == "Baseline"]
+        duna_rows = [row for row in candidate_rows if row["method"] == "Duna"]
+        baseline_successes = sum(bool(row["task_success"]) for row in baseline_rows)
+        duna_successes = sum(bool(row["task_success"]) for row in duna_rows)
+        duna_recovered = all(
+            row["recovery_state"] == RecoveryState.READY_FOR_REPLAN.value
+            and row["memory_status_after"] == MemoryStatus.CURRENT.value
+            and row["recovery_probe_calls"] == 1
+            and row["actuation_authorized"] is False
+            for row in duna_rows
+        )
+        candidate_viable = bool(
+            baseline_successes <= 1
+            and duna_successes == len(calibration_seeds)
+            and duna_recovered
+            and all(row["perturbation_applied"] for row in candidate_rows)
+        )
+        calibration_candidates.append({
+            "force_cap_n": float(candidate_cap),
+            "baseline_successes": baseline_successes,
+            "baseline_trials": len(baseline_rows),
+            "duna_successes": duna_successes,
+            "duna_trials": len(duna_rows),
+            "duna_all_trials_recovered_with_current_memory": duna_recovered,
+            "viable_for_held_out_evaluation": candidate_viable,
+            "trials": candidate_rows,
+        })
+        if candidate_viable:
+            selected_force_cap_n = float(candidate_cap)
+            selected_calibration_rows = candidate_rows
+            break
+
+    evaluation: dict[str, Any] | None = None
+    evaluation_skip_reason: str | None = None
+    if selected_force_cap_n is not None:
+        evaluation = run_benchmark(len(evaluation_seeds), force_cap_n=selected_force_cap_n, seeds=evaluation_seeds)
+    else:
+        evaluation_skip_reason = "no candidate force cap met the predeclared calibration gate; held-out evaluation was not run"
+
+    return {
+        "benchmark": "Duna Robotics Panda constrained-grip calibration and held-out evaluation",
+        "schema_version": 2,
+        "calibration": {
+            "seeds": list(calibration_seeds),
+            "evaluation_seeds_reserved": list(evaluation_seeds),
+            "candidate_force_caps_n": [float(cap) for cap in force_caps_n],
+            "selection_rule": "select first force cap where Baseline succeeds in at most 1/N trials and Duna succeeds in N/N with READY_FOR_REPLAN, CURRENT memory, exactly one probe, perturbation applied, and actuation_authorized=False",
+            "selected_force_cap_n": selected_force_cap_n,
+            "candidates": calibration_candidates,
+            "selected_candidate_trials": selected_calibration_rows,
+        },
+        "evaluation": evaluation,
+        "evaluation_skip_reason": evaluation_skip_reason,
+        "actuation_authorized": False,
+        "simulation_only": True,
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trials-per-case", type=int, default=3)
+    parser.add_argument("--force-cap-n", type=float, default=GRIPPER_FORCE_CAP_N)
+    parser.add_argument("--calibration-and-evaluation", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("artifacts/manipulation_showdown.json"))
     args = parser.parse_args()
 
-    result = run_benchmark(args.trials_per_case)
+    if args.calibration_and_evaluation:
+        result = run_calibration_and_evaluation()
+        calibration_count = sum(len(candidate["trials"]) for candidate in result["calibration"]["candidates"])
+        evaluation_count = len(result["evaluation"]["trials"]) if result["evaluation"] is not None else 0
+        trial_count = calibration_count + evaluation_count
+        aggregates = result["evaluation"]["aggregates"] if result["evaluation"] is not None else []
+    else:
+        result = run_benchmark(args.trials_per_case, force_cap_n=args.force_cap_n)
+        trial_count = len(result["trials"])
+        aggregates = result["aggregates"]
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({
         "status": "COMPLETED",
         "output": str(args.output),
-        "trial_count": len(result["trials"]),
-        "aggregates": result["aggregates"],
-        "all_initial_conditions_matched": True,
-        "limitations": result["interpretation_limits"],
+        "trial_count": trial_count,
+        "aggregates": aggregates,
+        "selected_force_cap_n": result["calibration"]["selected_force_cap_n"] if args.calibration_and_evaluation else args.force_cap_n,
+        "evaluation_skip_reason": result.get("evaluation_skip_reason") if args.calibration_and_evaluation else None,
+        "simulation_only": True,
+        "actuation_authorized": False,
     }, indent=2))
-    # A failed task is a measured outcome, not a software-test failure. This
-    # command exits successfully when the experiment executed and logged it.
+    # Failed manipulations and an unsuccessful calibration gate are measured
+    # outcomes, not software-test failures. All per-trial records are retained.
 
 
 if __name__ == "__main__":
