@@ -5,8 +5,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
-ROBOTS = ("Panda", "UR5e")
-METHODS = ("Baseline", "METIS")
+ROBOTS = ("Panda",)
+METHODS = ("Baseline", "Duna")
 
 
 def relative_slip_distance(
@@ -100,6 +100,32 @@ def gripper_friction_proxy(normal_force_n: float, tangential_force_n: float) -> 
     if normal <= 0 or tangential < 0:
         raise ValueError("normal force must be positive and tangential force non-negative")
     return tangential / normal
+
+
+def utilization_adjusted_lift_fraction(
+    friction_proxy_before: float,
+    friction_estimate_after: float,
+    *,
+    minimum_fraction: float = 0.25,
+    maximum_fraction: float = 1.0,
+) -> float:
+    """Reduce lift speed as measured contact-friction utilization increases.
+
+    The ratio is a dimensionless policy input, not a force or friction
+    coefficient. The returned value is only a simulation action fraction.
+    """
+    before = float(friction_proxy_before)
+    after = float(friction_estimate_after)
+    minimum = float(minimum_fraction)
+    maximum = float(maximum_fraction)
+    if not np.isfinite(before) or before <= 0:
+        raise ValueError("pre-intervention utilization must be finite and positive")
+    if not np.isfinite(after) or after < 0:
+        raise ValueError("updated utilization must be finite and non-negative")
+    if not (0 < minimum <= maximum <= 1):
+        raise ValueError("lift fractions must satisfy 0 < minimum <= maximum <= 1")
+    ratio = before / max(after, 1e-6)
+    return float(np.clip(np.sqrt(ratio), minimum, maximum))
 
 def eef_target_for_gripper_pad_center(
     pad_center_target: Iterable[float],
