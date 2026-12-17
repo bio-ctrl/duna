@@ -61,14 +61,14 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 | M1 | Define the 50 ms physical-intelligence / physics-kernel thesis | COMPLETE — specification | Thesis documented; no performance validated |
 | M2 | Define zero-upfront-cost Chromebook + Google Colab workflow | COMPLETE — plan only | Colab environment not yet run |
 | M3 | Define METIS identity and split-screen demo specification | COMPLETE — specification | No demo video or measured result |
-| M4 | Run first reproducible MuJoCo simulation and generate demo artifact | PARTIALLY EXECUTED / IN PROGRESS | Baseline simulation and plot are saved in notebook; controlled probe and inference comparison not yet implemented |
+| M4 | Run first reproducible MuJoCo simulation and generate demo artifact | PARTIALLY EXECUTED / IN PROGRESS | Baseline and idealized controlled-force mass-estimation experiment have executed with saved outputs; robustness and broader demo validation remain outstanding |
 | M5 | Add HUD telemetry and edge-case perturbations (e.g. slippery contact, external disturbance) | NOT STARTED | Depends on M4 |
 | M6 | Publish a technically honest demo and begin carefully targeted outreach | NOT STARTED | Depends on reproducible results |
 | M7 | Evaluate company formation and fundraising readiness | NOT STARTED | Requires adult/professional legal and financial guidance |
 
 **Planning tracker:** 3/7 complete (42.9%).  
 **Technical validation:** 0 validated milestones claimed.  
-**Current next action:** implement and execute a controlled force-probe experiment; estimate mass from measured force and acceleration, compare with simulator ground truth, and record error and latency.
+**Current next action:** introduce measurement noise and additional physical effects (starting with friction/contact where appropriate), then quantify estimation error and failure cases. Do not claim real-robot performance.
 
 ## 5. Dated execution ledger
 
@@ -108,7 +108,7 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 
 ---
 
-**Current state in one sentence:** METIS has a defined company thesis and initial experiment plan; the immediate job is to build a reproducible MuJoCo baseline and measure before making claims.
+**Current state in one sentence:** METIS has a defined company thesis, a reproducible baseline simulation, and a first idealized controlled-force mass-estimation run; the next job is to test robustness under less ideal conditions before making broader claims.
 
 
 ### 2026-12-16 — INITIAL METIS REPOSITORY SCAFFOLD COMMITTED
@@ -140,3 +140,15 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - Simulator ground-truth mass is read only after estimation and is used only to calculate evaluation error.
 - Implementation status: COMMITTED. Execution status: NOT YET VERIFIED in Colab. No accuracy, latency, or successful-run claim is made.
 - M4 remains IN PROGRESS. Next action: reopen the updated notebook in Colab, run the new experiment cells, and inspect the printed estimates and plot. Record any error without changing the evidence status.
+
+
+### 2026-12-16 — CONTROLLED-FORCE MASS-ESTIMATION EXPERIMENT EXECUTED IN COLAB
+- Founder uploaded the executed `metis_first_demo.ipynb`; inspected the notebook cells and saved outputs directly.
+- The notebook reports MuJoCo 3.17.0 and NumPy 2.4.6. The original two-cube baseline remains present with a 0.002 s timestep and 1,000 simulation steps (2.0 simulated seconds).
+- The controlled-force experiment reports a 0.30 N force applied for 0.25 s at a 0.002 s timestep.
+- Light cube: estimated mass 0.050000 kg; simulator ground truth 0.050000 kg; fitted acceleration 6.000000 m/s²; reported relative error 0.000000%.
+- Heavy cube: estimated mass 15.000000 kg; simulator ground truth 15.000000 kg; fitted acceleration 0.020000 m/s²; reported relative error 0.000000%.
+- The estimator uses the applied force and acceleration fitted from simulated position samples; simulator mass is read after estimation for evaluation. This is an idealized, gravity-free, contact-free, noiseless simulation using a known applied force.
+- Evidence supports execution of the idealized mass-estimation baseline in the uploaded notebook. It does not establish vision-only inference, robustness to sensor noise/friction/contact, 50 ms end-to-end latency, transfer across robots, or real-world performance. Zero reported error in this controlled setup must not be generalized.
+- M4 remains PARTIALLY EXECUTED / IN PROGRESS; the broader reproducible demonstration and robustness work are not complete. Planning tracker remains 3/7; no milestone is promoted to fully validated.
+- Next action: add controlled measurement noise and then introduce friction/contact or other disturbances; report error across repeated trials and preserve failures as evidence.
