@@ -19,13 +19,17 @@ from typing import Any
 
 import numpy as np
 
-from metis.adapters.robosuite import gripper_grasp_site_offset
+from metis.adapters.robosuite import (
+    gripper_fingerpad_center_offset,
+    gripper_grasp_site_offset,
+)
 from metis.memory import MemoryStatus, PhysicalMemoryStore
 from metis.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
     eef_target_for_gripper_site,
+    eef_target_for_gripper_pad_center,
     gripper_friction_proxy,
 )
 from metis.recovery.loop import (
@@ -162,8 +166,8 @@ def _position_action(
             "inspect the installed robosuite controller configuration"
         )
     eef = np.asarray(observation["robot0_eef_pos"], dtype=float)
-    _, live_gripper_offset = gripper_grasp_site_offset(env, eef)
-    eef_target = eef_target_for_gripper_site(target_position, live_gripper_offset)
+    _, live_pad_offset = gripper_fingerpad_center_offset(env, eef)
+    eef_target = eef_target_for_gripper_pad_center(target_position, live_pad_offset)
     delta = eef_target - eef
     # robosuite's default fixed OSC_POSE maps normalized position inputs to
     # approximately +/- 0.05 m per policy step.
@@ -210,6 +214,8 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     eef_position_after_close: list[float] | None = None
     gripper_site_name: str | None = None
     gripper_site_offset_at_reset: list[float] | None = None
+    fingerpad_geom_names: list[str] | None = None
+    fingerpad_center_offset_at_reset: list[float] | None = None
     eef_quaternion_after_close: list[float] | None = None
     eef_grasp_target_error: float | None = None
     cube_contact_pairs_after_close: list[dict[str, str]] = []
@@ -247,8 +253,12 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             env, initial_eef
         )
         gripper_site_offset_at_reset = initial_gripper_offset.copy().tolist()
+        pad_names, initial_pad_offset = gripper_fingerpad_center_offset(env, initial_eef)
+        fingerpad_geom_names = list(pad_names)
+        fingerpad_center_offset_at_reset = initial_pad_offset.copy().tolist()
 
-        # All Cartesian targets below refer to the physical gripper grip_site.
+        # Grasp, probe, and lift targets use the live midpoint of the actual
+        # finger-pad collision geoms, not only the gripper actuation reference.
         # The adapter converts those targets into the arm EEF frame each step.
         # A closed-loop Cartesian approach and descend, with the gripper open.
         approach = initial_cube + np.array([0.0, 0.0, 0.14])
@@ -319,18 +329,18 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     relative_slip_distance(grasp_relative, object_now, eef_now),
                 )
 
-            _, current_offset = gripper_grasp_site_offset(
+            _, current_pad_offset = gripper_fingerpad_center_offset(
                 env, observation["robot0_eef_pos"]
             )
-            diagnostic_site_start = (
-                np.asarray(observation["robot0_eef_pos"], dtype=float) + current_offset
+            diagnostic_pad_start = (
+                np.asarray(observation["robot0_eef_pos"], dtype=float) + current_pad_offset
             )
-            diagnostic_lift_target = diagnostic_site_start + np.array([0.0, 0.0, 0.02])
+            diagnostic_lift_target = diagnostic_pad_start + np.array([0.0, 0.0, 0.02])
             for _ in range(12):
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                _, live_offset = gripper_grasp_site_offset(env, eef_now)
-                current_site = eef_now + live_offset
-                if float(np.linalg.norm(diagnostic_lift_target - current_site)) <= 0.002:
+                _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                current_pad_center = eef_now + live_pad_offset
+                if float(np.linalg.norm(diagnostic_lift_target - current_pad_center)) <= 0.002:
                     break
                 step(_position_action(
                     env, observation, diagnostic_lift_target,
@@ -393,9 +403,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     probe_steps = max(1, int(round(request.duration_s * 20)))
                     for probe_index in range(probe_steps):
                         eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                        _, live_offset = gripper_grasp_site_offset(env, eef_now)
-                        current_site = eef_now + live_offset
-                        probe_target = current_site + np.array(
+                        _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                        current_pad_center = eef_now + live_pad_offset
+                        probe_target = current_pad_center + np.array(
                             [0.0, 0.0, 0.0015 * (probe_index + 1)]
                         )
                         step(_position_action(
@@ -461,15 +471,15 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 RecoveryState.READY_FOR_REPLAN.value,
             }:
                 eef_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
-                _, live_offset = gripper_grasp_site_offset(env, eef_start)
-                lift_start = eef_start + live_offset
+                _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_start)
+                lift_start = eef_start + live_pad_offset
                 lift_target = lift_start + np.array([0.0, 0.0, LIFT_HEIGHT_M - 0.02])
                 action_fraction = lift_action_fraction
                 for _ in range(100):
                     eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                    _, live_offset = gripper_grasp_site_offset(env, eef_now)
-                    current_site = eef_now + live_offset
-                    if float(np.linalg.norm(lift_target - current_site)) <= 0.008:
+                    _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                    current_pad_center = eef_now + live_pad_offset
+                    if float(np.linalg.norm(lift_target - current_pad_center)) <= 0.008:
                         break
                     step(_position_action(
                         env,
@@ -482,8 +492,8 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 # Hold the terminal pose long enough to distinguish a stable
                 # lift from a transient crossing of the task's height threshold.
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
-                _, live_offset = gripper_grasp_site_offset(env, eef_now)
-                hold_pose = eef_now + live_offset
+                _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
+                hold_pose = eef_now + live_pad_offset
                 for _ in range(10):
                     step(_position_action(
                         env, observation, hold_pose,
@@ -521,6 +531,8 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             ),
             "gripper_grip_site_name": gripper_site_name,
             "eef_to_gripper_site_offset_at_reset_m": gripper_site_offset_at_reset,
+            "fingerpad_collision_geoms": fingerpad_geom_names,
+            "eef_to_fingerpad_center_offset_at_reset_m": fingerpad_center_offset_at_reset,
             "lift_action_fraction": lift_action_fraction if perturbation_applied else None,
             "recovery_state": recovery_state,
             "memory_status_after": memory_status_after,
@@ -614,7 +626,7 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             ),
             "initial_condition_matching": "separate fresh environments, same robot and explicit seed; positions compared at atol=1e-8 m",
             "shared_pre_policy_diagnostic": "both methods perform the same 20 mm low-speed lift after the matched payload/friction intervention",
-            "gripper_target_frame": "live robosuite gripper grip_site; arm EEF target is offset by the current grip_site-to-EEF transform",
+            "gripper_target_frame": "live midpoint of finger-pad collision geoms; arm EEF target is offset by current pad-center-to-EEF transform",
         },
         "trials": rows,
         "aggregates": summarize_trials(rows),
@@ -622,6 +634,7 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             "This is a robosuite / MuJoCo simulation experiment only; no physical arm is connected.",
             "The mass change is an explicit MuJoCo model intervention applied only after the simulator grasp predicate succeeds.",
             "The payload and cube sliding-friction changes are explicit MuJoCo model interventions applied only after the simulator grasp predicate succeeds.",
+            "Cartesian grasp, probe, and lift targets use the live midpoint of the finger-pad collision geoms; the gripper grip_site is retained as a separate actuation-reference diagnostic.",
             "The METIS re-probe estimates a tangential/normal finger-pad contact-wrench ratio from simulated action/contact residuals. This is a friction-utilization proxy during contact, not a calibrated material coefficient or physical force/torque sensor measurement.",
             "METIS's downstream action scaling is a slower simulated Cartesian trajectory based on the contact proxy; it is not a verified safety controller or physical grasp-force adaptation.",
             "Contact forces are MuJoCo contact-pair forces, not calibrated physical force/torque sensor measurements.",
