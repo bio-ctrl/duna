@@ -142,3 +142,6 @@ METIS now has an optional integration layer:
 The adapter is intentionally not part of the core dependency set. Unit tests use fake simulator objects to validate conversion and API normalization. **The actual robosuite package has not yet been installed and the Lift task has not yet been executed in CI.** No robot-arm performance or sim-to-real result is claimed.
 
 The adapter only speaks to a robosuite simulation environment. It is not a physical hardware driver, safety controller or proof of transfer to a real robot.
+
+### Optional dependency compatibility note
+The upstream robosuite 1.5.2 setup metadata constrains MuJoCo to `>=3.3.0,<3.10`. METIS's core MuJoCo range remains broader for its independent MuJoCo benchmark, so the optional `robotics` extra explicitly intersects with the upstream range: `robosuite>=1.5,<2` and `mujoco>=3.3,<3.10`. The CI smoke job is used to verify the actual dependency combination and the headless Lift environment.
