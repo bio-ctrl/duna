@@ -154,3 +154,9 @@ Not demonstrated:
 - control safety certification or prevention of all drops/crush events.
 
 Next simulation gate: add a controlled contact-rich task that perturbs object/table friction and payload properties during a run, measure slip onset and recovery outcome, and compare baseline versus METIS using identical initial states and safety limits. Only after that passes should the team plan a supervised physical-arm evaluation with lab staff and a robot-specific safety case.
+
+### End-to-end simulation orchestration
+
+The recovery state machine also exposes `SimulationRecoveryLoop.recover(event, probe_provider)`. This method automatically advances the simulation-only state sequence: assess event, invalidate stale memory, invoke the supplied simulation probe callback, validate and store its result, and retry within the configured probe budget when uncertainty remains above target. A simulator callback exception or unsupported result type transitions to `HUMAN_REVIEW_REQUIRED`; no actuator action is issued. New tests exercise one-probe recovery, automatic second-probe retry and failure-closed behavior.
+
+The latest orchestration test run is [GitHub Actions run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889). The pytest job collected 39 tests and passed; its separate robosuite smoke job is also part of that workflow.
