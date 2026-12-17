@@ -81,3 +81,18 @@ def test_robosuite_env_adapter_supports_gymnasium_five_tuple_api():
     assert not done
     _, _, done, _ = adapter.step([0.0])
     assert done
+
+
+
+def test_robosuite_task_factory_rejects_unknown_task_before_import():
+    from metis.adapters.robosuite import make_robosuite_manipulation_env
+
+    with pytest.raises(ValueError, match="Lift, Stack"):
+        make_robosuite_manipulation_env(task="UnknownTask")
+
+
+def test_robosuite_task_factory_rejects_invalid_friction_profile_before_import():
+    from metis.adapters.robosuite import make_robosuite_manipulation_env
+
+    with pytest.raises(ValueError, match="three non-negative"):
+        make_robosuite_manipulation_env(table_friction=(1.0, -0.1, 0.0))
