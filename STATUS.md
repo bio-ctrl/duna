@@ -109,3 +109,14 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 ---
 
 **Current state in one sentence:** METIS has a defined company thesis and initial experiment plan; the immediate job is to build a reproducible MuJoCo baseline and measure before making claims.
+
+
+### 2026-12-16 — INITIAL METIS REPOSITORY SCAFFOLD COMMITTED
+- Repository confirmed as `bio-ctrl/metis.ai` (public), default branch `main`.
+- Replaced the placeholder README with project orientation and evidence rules.
+- Added this master status ledger, company thesis, proposed technical architecture, research hypotheses, competitive-review plan, experiment protocol, and business-model hypothesis.
+- Added Python package scaffolding for physical inference, uncertainty, perception, system identification, prediction, and control.
+- Added a simple known-force / acceleration mass-estimation baseline and unit tests. This is classical Newtonian system identification, not a novel METIS algorithm.
+- Added a MuJoCo two-cube model, Google Colab notebook, dependency configuration, result template, and GitHub Actions test workflow.
+- The notebook and automated tests have been committed but have **not yet been executed** in Colab or CI. No test pass, simulation result, video, latency, or inference accuracy is claimed.
+- M4 remains CURRENT. Next action: open `notebooks/metis_first_demo.ipynb` in Google Colab and run it top-to-bottom; capture the actual output and any errors before updating the milestone.
