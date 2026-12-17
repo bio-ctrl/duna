@@ -145,3 +145,10 @@ The adapter only speaks to a robosuite simulation environment. It is not a physi
 
 ### Optional dependency compatibility note
 The upstream robosuite 1.5.2 setup metadata constrains MuJoCo to `>=3.3.0,<3.10`. METIS's core MuJoCo range remains broader for its independent MuJoCo benchmark, so the optional `robotics` extra explicitly intersects with the upstream range: `robosuite>=1.5,<2` and `mujoco>=3.3,<3.10`. The CI smoke job is used to verify the actual dependency combination and the headless Lift environment.
+
+
+## Two-embodiment / contact-task smoke coverage
+
+METIS's optional robosuite adapter now exposes `make_robosuite_manipulation_env(task, robot, table_friction)` for Lift and Stack. CI smoke coverage has instantiated Panda and UR5e in both tasks with two table-friction profiles. The smoke script records numeric observation-field counts and MuJoCo contact counts after one zero-action step.
+
+This is environment and contact-solver integration evidence only. The smoke test does not demonstrate a successful grasp, lift, stack, payload-change response, stiction identification, or slip recovery. The 1D Coulomb stick-slip surrogate lives separately in `metis/contact/friction.py` and is unit-test support, not a replacement for multi-body contact simulation.
