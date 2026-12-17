@@ -264,8 +264,8 @@ def test_contact_ratio_change_trigger_is_symmetric_for_increase_and_decrease():
 def test_contact_ratio_change_trigger_rejects_invalid_values():
     from duna.benchmarks.manipulation_showdown import contact_ratio_change_is_spike
 
-    with pytest.raises(ValueError, match="prior contact ratio"):
-        contact_ratio_change_is_spike(0.0, 0.1)
+    assert contact_ratio_change_is_spike(0.1, 0.0)
+    assert not contact_ratio_change_is_spike(0.0, 0.0)
     with pytest.raises(ValueError, match="observed contact ratio"):
         contact_ratio_change_is_spike(0.1, float("nan"))
 

@@ -112,13 +112,19 @@ def contact_ratio_change_is_spike(
     prior = float(prior_ratio)
     observed = float(observed_ratio)
     threshold = float(relative_threshold)
-    if not np.isfinite(prior) or prior <= 0:
-        raise ValueError("prior contact ratio must be finite and positive")
-    if not np.isfinite(observed) or observed <= 0:
-        raise ValueError("observed contact ratio must be finite and positive")
+    if not np.isfinite(prior) or prior < 0:
+        raise ValueError("prior contact ratio must be finite and non-negative")
+    if not np.isfinite(observed) or observed < 0:
+        raise ValueError("observed contact ratio must be finite and non-negative")
     if not np.isfinite(threshold) or not 0 < threshold < 1:
         raise ValueError("relative threshold must be finite and between zero and one")
-    return bool(abs(np.log(observed / prior)) >= np.log1p(threshold))
+    if prior == 0.0 and observed == 0.0:
+        return False
+    epsilon = 1e-6
+    return bool(
+        abs(np.log(max(observed, epsilon) / max(prior, epsilon)))
+        >= np.log1p(threshold)
+    )
 
 
 def slew_limit_normalized_action(

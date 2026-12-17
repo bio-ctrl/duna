@@ -850,7 +850,18 @@ def run_trial(
                 recovery_latency_s = recovery_steps / 20.0
                 if recovery_decision.state is RecoveryState.READY_FOR_REPLAN:
                     if friction_estimate_after is None or friction_proxy_before is None:
-                        failure_reason = "Duna recovery did not provide an updated contact-friction-utilization estimate"
+                        recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
+                        memory.set_latest_status(
+                            object_id,
+                            "contact_friction_utilization",
+                            MemoryStatus.STALE,
+                        )
+                        memory.save()
+                        memory_status_after = MemoryStatus.STALE.value
+                        failure_reason = (
+                            "Duna recovery returned READY_FOR_REPLAN without a "
+                            "valid accepted estimate; lift held fail-closed"
+                        )
                     else:
                         lift_action_fraction = utilization_adjusted_lift_fraction(
                             1.0,
@@ -1198,7 +1209,7 @@ def run_benchmark(
     validate_matched_initial_conditions(rows)
     return {
         "benchmark": "Duna Robotics Panda constrained-grip robosuite Lift showdown",
-        "schema_version": 2,
+        "schema_version": 3,
         "configuration": {
             "robosuite_environment": "Lift",
             "robots": ["Panda"],
@@ -1347,7 +1358,7 @@ def run_calibration_and_evaluation(
 
     return {
         "benchmark": "Duna Robotics Panda constrained-grip calibration and held-out evaluation",
-        "schema_version": 2,
+        "schema_version": 3,
         "calibration": {
             "seeds": list(calibration_seeds),
             "evaluation_seeds_reserved": list(evaluation_seeds),
