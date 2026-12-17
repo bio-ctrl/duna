@@ -496,3 +496,13 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Seed boundary:** next calibration set will be fresh `311, 313, 317`. Held-out `11, 23, 37` remain excluded from force-cap and policy selection until all calibration candidates complete. The existing 211/223/227 calibration and current held-out records remain immutable historical results.
 - **Claim boundary:** this test will determine whether the force cap's timing caused the immediate contact loss and whether the 3 mm abort envelope permits a controlled lift under the existing 0.20 kg / 0.08-friction / ±14 N constraints. It does not presuppose a successful recovery. If measured force support remains below cube weight, do not claim that a software-only speed adjustment can overcome the missing static friction margin.
 - **Execution status:** plan recorded before code changes; implementation and fresh CI pending.
+
+
+### 2026-12-17 — PRE-GRASP FORCE-CAP / ABORT-HYSTERESIS DIAGNOSTIC IMPLEMENTED
+
+- **Implementation commit:** `fe2056a4e6dc09a8a575bf31a847587c8387be95`.
+- **Fresh calibration seeds:** `311, 313, 317`. Held-out `11, 23, 37` remain reserved and are only run after the calibration sweep completes.
+- **Force-cap timing:** each candidate force cap is now applied immediately after environment reset and nominal cube mass normalization, before approach or grasp, and remains active for both Baseline and Duna for the entire trial. The experiment logs whether the cap was installed before grasp, actuator names, and original force ranges. This removes the simultaneous checkpoint-time force-limit step change from the previous experiment.
+- **Threshold hysteresis:** the 1 mm slip threshold remains the anomaly detector; a separate 3 mm limit is now the abort envelope during post-probe stabilization, the remaining lift, and terminal hold. Probe evidence remains bounded to 3 mm and requires both pads to remain in contact. The vertical action ramp remains slew-limited to 0.04 normalized action units per 20 Hz step.
+- **Invariant:** no actuator range above ±14 N is used. The normalized close command remains +1.0; the code does not pretend that it can command more closure than the existing actuator interface allows. `actuation_authorized=False` remains unchanged.
+- **Execution status:** new CI and the fresh calibration/held-out run are pending. No performance or recovery result is claimed by this implementation entry.
