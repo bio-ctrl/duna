@@ -161,6 +161,10 @@ def run_benchmark(
     changed_opportunities = 0
     detection_residuals: list[float] = []
     normalized_residuals: list[float] = []
+    insufficient_evidence_count = 0
+    validation_probe_counts = {name: [] for name in session_names[1:]}
+    max_validation_probes = 5
+    target_relative_uncertainty = 0.05
 
     for trial in range(trials):
         trial_seed = seed + trial * 100_000
@@ -231,46 +235,76 @@ def run_benchmark(
             if record is None:
                 raise RuntimeError("persisted METIS memory unexpectedly missing")
             truth = session_truths[session_index]
-            validation = simulate_mass_probe(
-                truth,
-                seed=trial_seed + 30_000 + session_index * 1_000,
-                position_noise_std_m=noise_std_m,
-            )
-            validation_estimate = validation.estimated_mass_kg
+
+            # Validation is sequential. High observation uncertainty triggers
+            # more probes rather than a premature CURRENT classification.
+            validation_probes: list[ProbeResult] = []
+            assessment = None
+            validation_estimate = record.value
+            validation_standard_error = record.standard_deviation
+            confirmed_current = False
+
+            for validation_index in range(max_validation_probes):
+                probe = simulate_mass_probe(
+                    truth,
+                    seed=trial_seed + 30_000 + session_index * 1_000 + validation_index,
+                    position_noise_std_m=noise_std_m,
+                )
+                validation_probes.append(probe)
+                validation_estimate, validation_standard_error = _combine_probe_estimates(
+                    validation_probes
+                )
+                assessment = monitor.assess(
+                    predicted_value=record.value,
+                    observed_value=validation_estimate,
+                    predicted_std=record.standard_deviation,
+                    observation_std=validation_standard_error,
+                )
+                if assessment.stale:
+                    break
+                relative_validation_uncertainty = validation_standard_error / max(
+                    abs(validation_estimate), 1e-12
+                )
+                if relative_validation_uncertainty <= target_relative_uncertainty:
+                    confirmed_current = True
+                    break
+
+            if assessment is None:
+                raise RuntimeError("validation did not produce an assessment")
+
             relative_shift = abs(validation_estimate - record.value) / max(
                 abs(record.value), 1e-12
             )
-
-            # Propagate the known injected sensor-noise variance through the
-            # regression for this probe. For hardware, noise must be calibrated.
-            assessment = monitor.assess(
-                predicted_value=record.value,
-                observed_value=validation_estimate,
-                predicted_std=record.standard_deviation,
-                observation_std=validation.mass_std_kg,
-            )
             changed = assessment.stale
             normalized_residuals.append(assessment.normalized_residual)
+            detection_residuals.append(relative_shift * 100.0)
+            validation_probe_counts[session_names[session_index]].append(
+                len(validation_probes)
+            )
+
             if session_index in (1, 3):
                 unchanged_opportunities += 1
                 false_stale += int(changed)
             else:
                 changed_opportunities += 1
                 detected_changes += int(changed)
-            detection_residuals.append(relative_shift * 100.0)
 
             if changed:
                 store.set_latest_status("object-001", "mass", MemoryStatus.STALE)
-                # Validation probe is retained as the first probe for the
-                # refreshed estimate; gather two more independent probes.
-                extra = _probe_mean(
-                    truth,
-                    seed=trial_seed + 40_000 + session_index * 1_000,
-                    count=2,
-                    noise_std_m=noise_std_m,
+                # Keep validation evidence and gather enough observations for
+                # a three-probe refreshed estimate.
+                extra_count = max(0, 3 - len(validation_probes))
+                if extra_count:
+                    extra = _probe_mean(
+                        truth,
+                        seed=trial_seed + 40_000 + session_index * 1_000,
+                        count=extra_count,
+                        noise_std_m=noise_std_m,
+                    )
+                    validation_probes.extend(extra)
+                metis_estimate, metis_standard_error = _combine_probe_estimates(
+                    validation_probes
                 )
-                combined = [validation, *extra]
-                metis_estimate, metis_standard_error = _combine_probe_estimates(combined)
                 record = store.add_estimate(
                     object_id="object-001",
                     parameter="mass",
@@ -279,17 +313,26 @@ def run_benchmark(
                     standard_deviation=metis_standard_error,
                     conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
                     evidence_episode_ids=[
-                        f"{trial_seed}-{session_index}-{i}" for i in range(3)
+                        f"{trial_seed}-{session_index}-{i}"
+                        for i in range(len(validation_probes))
                     ],
                     status=MemoryStatus.CURRENT,
                 )
                 store.save()
-                metis_trial_cost += 3
+                metis_trial_cost += len(validation_probes)
+            elif confirmed_current:
+                store.set_latest_status("object-001", "mass", MemoryStatus.CURRENT)
+                store.save()
+                metis_trial_cost += len(validation_probes)
             else:
-                metis_trial_cost += 1
-                # The validation interaction confirms consistency; keep the
-                # established estimate rather than replacing it with a noisy
-                # single-probe estimate.
+                # Do not silently reuse a model when five probes still cannot
+                # establish adequate precision or detect a change.
+                store.set_latest_status(
+                    "object-001", "mass", MemoryStatus.INSUFFICIENT_EVIDENCE
+                )
+                store.save()
+                insufficient_evidence_count += 1
+                metis_trial_cost += len(validation_probes)
 
             errors["metis_memory"][session_index].append(
                 _relative_error_percent(record.value, truth)
@@ -317,7 +360,7 @@ def run_benchmark(
         }
 
     return {
-        "benchmark": "METIS repeated-session physical-memory baseline v0.2",
+        "benchmark": "METIS repeated-session physical-memory baseline v0.3",
         "seed": seed,
         "trials": trials,
         "session_truth_masses_kg": dict(zip(session_names, session_truths)),
@@ -332,6 +375,8 @@ def run_benchmark(
             "initial_memory_probes": 3,
             "validation_probes_per_reuse_session": 1,
             "change_threshold_sigma": change_threshold_sigma,
+            "max_validation_probes_per_reuse_session": max_validation_probes,
+            "target_relative_validation_uncertainty": target_relative_uncertainty,
             "uncertainty_method": "propagated known injected Gaussian position-noise variance through quadratic OLS covariance and m=F/a",
             "changed_mass_fraction": 0.50,
         },
@@ -344,6 +389,10 @@ def run_benchmark(
             "changed_session_opportunities": changed_opportunities,
             "median_validation_shift_percent": float(median(detection_residuals)),
             "median_normalized_residual": float(median(normalized_residuals)),
+            "insufficient_evidence_sessions": insufficient_evidence_count,
+            "mean_validation_probes_by_session": {
+                name: float(mean(values)) for name, values in validation_probe_counts.items()
+            },
         },
         "baselines": summary,
         "interpretation_limits": [
