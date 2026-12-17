@@ -9,6 +9,44 @@ ROBOTS = ("Panda",)
 METHODS = ("Baseline", "Duna")
 
 
+
+def coulomb_grip_margin_ratio(
+    mass_kg: float,
+    sliding_friction: float,
+    total_normal_force_n: float,
+    *,
+    gravity_m_s2: float = 9.81,
+) -> float:
+    """Return mu*N/(m*g), a first-order simulated Coulomb sticking-margin proxy."""
+    mass = float(mass_kg)
+    friction = float(sliding_friction)
+    normal = float(total_normal_force_n)
+    gravity = float(gravity_m_s2)
+    if not all(np.isfinite(value) for value in (mass, friction, normal, gravity)):
+        raise ValueError("grip-margin inputs must be finite")
+    if mass <= 0 or friction < 0 or normal < 0 or gravity <= 0:
+        raise ValueError("mass/gravity must be positive and friction/normal non-negative")
+    return float((friction * normal) / (mass * gravity))
+
+
+def upward_acceleration_boundary_m_s2(
+    mass_kg: float,
+    sliding_friction: float,
+    total_normal_force_n: float,
+    *,
+    gravity_m_s2: float = 9.81,
+) -> float:
+    """Return mu*N/m-g, the first-order upward-acceleration breakaway boundary."""
+    mass = float(mass_kg)
+    friction = float(sliding_friction)
+    normal = float(total_normal_force_n)
+    gravity = float(gravity_m_s2)
+    if not all(np.isfinite(value) for value in (mass, friction, normal, gravity)):
+        raise ValueError("acceleration-boundary inputs must be finite")
+    if mass <= 0 or friction < 0 or normal < 0 or gravity <= 0:
+        raise ValueError("mass/gravity must be positive and friction/normal non-negative")
+    return float((friction * normal / mass) - gravity)
+
 def relative_slip_distance(
     grasp_relative_position: Iterable[float],
     object_position: Iterable[float],
