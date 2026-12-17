@@ -130,8 +130,8 @@ From the repository root:
 ```bash
 python -m pip install -e ".[dev]"
 pytest
-python -m metis.benchmarks.repeated_session --trials 30 --output artifacts/pme_v04_low_noise.json
-python -m metis.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/pme_v04_high_noise.json
+python -m duna.benchmarks.repeated_session --trials 30 --output artifacts/pme_v04_low_noise.json
+python -m duna.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/pme_v04_high_noise.json
 ```
 
 For optional robosuite support:
