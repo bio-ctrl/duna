@@ -1,4 +1,4 @@
-# Duna Open-Source Acceleration Plan
+# Duna Robotics Open-Source Acceleration Plan
 
 **Date:** 2026-12-16  
 **Status:** Repository selection and integration strategy; no third-party code or datasets imported by this document.

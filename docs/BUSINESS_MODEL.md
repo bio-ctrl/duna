@@ -1,4 +1,4 @@
-# Duna — Business Model Hypothesis
+# Duna Robotics — Business Model Hypothesis
 
 ## Product
 

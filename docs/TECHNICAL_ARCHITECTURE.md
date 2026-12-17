@@ -1,4 +1,4 @@
-# Duna — Technical Architecture (Proposed)
+# Duna Robotics — Technical Architecture (Proposed)
 
 **Status:** Proposed architecture; components are not yet implemented as a complete system.
 

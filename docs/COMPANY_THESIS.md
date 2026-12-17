@@ -1,4 +1,4 @@
-# Duna — Company Thesis
+# Duna Robotics — Company Thesis
 
 ## Mission
 

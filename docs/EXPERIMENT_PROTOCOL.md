@@ -1,4 +1,4 @@
-# Duna — Experiment Protocol
+# Duna Robotics — Experiment Protocol
 
 ## Objective
 
