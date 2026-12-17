@@ -139,7 +139,7 @@ METIS now has an optional integration layer:
 - `make_robosuite_lift_env()` creates a headless Lift simulation when the optional dependency is installed.
 - Install with `python -m pip install -e ".[robotics]"`.
 
-The adapter is intentionally not part of the core dependency set. Unit tests use fake simulator objects to validate conversion and API normalization. **The actual robosuite package has not yet been installed and the Lift task has not yet been executed in CI.** No robot-arm performance or sim-to-real result is claimed.
+The adapter is intentionally not part of the core dependency set. Unit tests use fake simulator objects to validate conversion and API normalization. **Verified in GitHub Actions:** robosuite 1.5.2 with MuJoCo 3.9.0 successfully reset and stepped a headless Panda Lift simulation; the smoke test observed 120 numeric fields at reset and after one action step, with a finite reward. This is a simulator integration check only, not physical robot performance or sim-to-real evidence. The optional dependency pins MuJoCo to the upstream-compatible range.
 
 The adapter only speaks to a robosuite simulation environment. It is not a physical hardware driver, safety controller or proof of transfer to a real robot.
 
