@@ -1,0 +1,172 @@
+{
+  "schema_version": "0.3",
+  "title": "METIS repeated-session physical-memory benchmark",
+  "status": "EXECUTED_IN_GITHUB_ACTIONS",
+  "trials": 30,
+  "seed": 20261217,
+  "sessions": [
+    "A_initial",
+    "B_unchanged",
+    "C_changed",
+    "D_unchanged_after_update"
+  ],
+  "session_truth_masses_kg": {
+    "A_initial": 15,
+    "B_unchanged": 15,
+    "C_changed": 22.5,
+    "D_unchanged_after_update": 22.5
+  },
+  "common_configuration": {
+    "simulator": "MuJoCo 3.17.0",
+    "model": "one free rigid body; one-dimensional constant force; gravity disabled; contacts disabled",
+    "applied_force_n": 0.3,
+    "timestep_s": 0.002,
+    "probe_duration_s": 0.25,
+    "trials": 30,
+    "initial_memory_probes": 3,
+    "cold_start_probes_per_session": 3,
+    "changed_mass_relative_increase": 0.5,
+    "memory_persistence": "JSON save/reload between sessions",
+    "uncertainty": "propagated known Gaussian position-noise variance through quadratic OLS covariance and m=F/a",
+    "change_detector": "3-sigma normalized residual",
+    "adaptive_validation": {
+      "max_validation_probes_per_reuse_session": 5,
+      "target_relative_validation_uncertainty": 0.05,
+      "unresolved_status": "INSUFFICIENT_EVIDENCE"
+    }
+  },
+  "noise_levels": {
+    "1e-5_m": {
+      "position_noise_std_m": 0.00001,
+      "change_monitor": {
+        "false_stale_events": 0,
+        "unchanged_session_checks": 60,
+        "false_stale_rate": 0,
+        "detected_changes": 30,
+        "changed_session_checks": 30,
+        "change_detection_recall": 1,
+        "insufficient_evidence_sessions": 0,
+        "mean_validation_probes": {
+          "B_unchanged": 1,
+          "C_changed": 1,
+          "D_unchanged_after_update": 1
+        }
+      },
+      "baselines": {
+        "cold_start": {
+          "mean_probe_episodes_per_four_sessions": 12,
+          "mean_absolute_relative_error_percent": 0.9467553595885935,
+          "sessions_with_error_at_or_below_5_percent": 120,
+          "total_session_observations": 120
+        },
+        "blind_memory": {
+          "mean_probe_episodes_per_four_sessions": 3,
+          "mean_absolute_relative_error_percent": 17.1803031343315,
+          "sessions_with_error_at_or_below_5_percent": 60,
+          "total_session_observations": 120,
+          "median_error_percent_by_session": {
+            "A_initial": 0.6491811020622684,
+            "B_unchanged": 0.6491811020622684,
+            "C_changed": 33.48083839880026,
+            "D_unchanged_after_update": 33.48083839880026
+          }
+        },
+        "metis_memory": {
+          "mean_probe_episodes_per_four_sessions": 8,
+          "mean_absolute_relative_error_percent": 1.0861451133305435,
+          "sessions_with_error_at_or_below_5_percent": 120,
+          "total_session_observations": 120,
+          "median_error_percent_by_session": {
+            "A_initial": 0.7631949717018156,
+            "B_unchanged": 0.7631949717018156,
+            "C_changed": 0.9842948299564035,
+            "D_unchanged_after_update": 0.9842948299564035
+          }
+        }
+      },
+      "interpretation": "At this lower injected-noise setting, METIS used 33.3% fewer simulated probe episodes than cold-start (8 vs 12) while all 120 session observations remained within the predeclared 5% error threshold. Mean absolute relative error was slightly higher than cold-start."
+    },
+    "5e-5_m": {
+      "position_noise_std_m": 0.00005,
+      "change_monitor": {
+        "false_stale_events": 0,
+        "unchanged_session_checks": 60,
+        "false_stale_rate": 0,
+        "detected_changes": 30,
+        "changed_session_checks": 30,
+        "change_detection_recall": 1,
+        "insufficient_evidence_sessions": 30,
+        "total_reuse_sessions": 90,
+        "mean_validation_probes": {
+          "B_unchanged": 4.5,
+          "C_changed": 2.5,
+          "D_unchanged_after_update": 5
+        }
+      },
+      "baselines": {
+        "cold_start": {
+          "mean_probe_episodes_per_four_sessions": 12,
+          "mean_absolute_relative_error_percent": 4.87647250303065,
+          "sessions_with_error_at_or_below_5_percent": 74,
+          "total_session_observations": 120
+        },
+        "blind_memory": {
+          "mean_probe_episodes_per_four_sessions": 3,
+          "mean_absolute_relative_error_percent": 19.03502192388916,
+          "sessions_with_error_at_or_below_5_percent": 40,
+          "total_session_observations": 120,
+          "median_error_percent_by_session": {
+            "A_initial": 3.2903756460941835,
+            "B_unchanged": 3.2903756460941835,
+            "C_changed": 33.82576078015034,
+            "D_unchanged_after_update": 33.82576078015034
+          }
+        },
+        "metis_memory": {
+          "mean_probe_episodes_per_four_sessions": 15.6,
+          "mean_absolute_relative_error_percent": 5.817183440563579,
+          "sessions_with_error_at_or_below_5_percent": 60,
+          "total_session_observations": 120,
+          "median_error_percent_by_session": {
+            "A_initial": 4.015440553558735,
+            "B_unchanged": 4.015440553558735,
+            "C_changed": 5.560686810948773,
+            "D_unchanged_after_update": 5.560686810948773
+          }
+        }
+      },
+      "interpretation": "At the higher injected-noise setting, METIS detected all deliberately changed sessions and avoided false-stale events, but 30 of 90 reuse sessions ended with insufficient evidence. It averaged 15.6 probe episodes, exceeding cold-start's 12, and its mean error (5.82%) exceeded cold-start's 4.88%. The memory approach did not demonstrate an interaction-cost advantage at this noise level."
+    }
+  },
+  "limitations": [
+    "Simulation only; no physical robot hardware or physical arm test.",
+    "No vision, tactile sensing, camera noise, or real sensor calibration.",
+    "Gravity-free and contact-free single-body dynamics.",
+    "Known applied force; mass is the only changing physical property.",
+    "Only one mass-change magnitude (+50%) and one object identity are tested.",
+    "Probe episodes are not physical robot cycles, wall-clock savings, labor savings, or monetary savings.",
+    "The known injected Gaussian noise model is available in simulation; hardware uncertainty requires independent sensor calibration.",
+    "30 trials per noise level do not establish production false-positive or false-negative rates.",
+    "No friction, stiction, contact dynamics, multiple object types, cross-platform physical transfer, or latency results.",
+    "No novelty or commercial differentiation is established."
+  ],
+  "source": {
+    "repository": "bio-ctrl/metis.ai",
+    "code_commit": "a3077a09906203447130a00a7957276abc5c56ca",
+    "verified_workflow_run_id": 49963217727,
+    "workflow_url": "https://github.com/bio-ctrl/metis.ai/actions/runs/49963217727",
+    "tests": "17 passed in 0.50s",
+    "robosuite_smoke": {
+      "workflow_run_id": 49963193895,
+      "workflow_url": "https://github.com/bio-ctrl/metis.ai/actions/runs/49963193895",
+      "robosuite_version": "1.5.2",
+      "mujoco_version": "3.9.0",
+      "robot": "Panda",
+      "task": "Lift",
+      "reset_numeric_observation_fields": 120,
+      "step_numeric_observation_fields": 120,
+      "one_zero_action_step_completed": true,
+      "simulation_only": true
+    }
+  }
+}
