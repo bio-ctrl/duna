@@ -18,9 +18,13 @@ jobs:
       - run: pytest
       - name: Run repeated-session MuJoCo benchmark
         run: python -m metis.benchmarks.repeated_session --trials 30 --output artifacts/repeated_session.json
+      - name: Run high-noise sensitivity benchmark
+        run: python -m metis.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/repeated_session_high_noise.json
       - name: Upload benchmark results
         uses: actions/upload-artifact@v4
         with:
-          name: metis-repeated-session-benchmark
-          path: artifacts/repeated_session.json
+          name: metis-repeated-session-benchmarks
+          path: |
+            artifacts/repeated_session.json
+            artifacts/repeated_session_high_noise.json
           if-no-files-found: error
