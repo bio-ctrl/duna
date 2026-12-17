@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -50,9 +49,13 @@ def _contact_force_peak(env: Any) -> float:
 
     peak = 0.0
     wrench = np.zeros(6, dtype=float)
+    # robosuite wraps the native DeepMind bindings; unwrap only at the
+    # direct MuJoCo function boundary.
+    model = env.sim.model._model
+    data = env.sim.data._data
     for contact_index in range(int(env.sim.data.ncon)):
         wrench.fill(0.0)
-        mujoco.mj_contactForce(env.sim.model, env.sim.data, contact_index, wrench)
+        mujoco.mj_contactForce(model, data, contact_index, wrench)
         peak = max(peak, float(np.linalg.norm(wrench[:3])))
     return peak
 
