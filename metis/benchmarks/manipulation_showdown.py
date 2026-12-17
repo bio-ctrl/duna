@@ -72,3 +72,32 @@ def summarize_trials(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "perturbation_application_rate": sum(bool(r["perturbation_applied"]) for r in selected) / count,
             })
     return summary
+
+def eef_target_for_gripper_site(
+    gripper_site_target: Iterable[float],
+    eef_to_gripper_site_offset: Iterable[float],
+) -> np.ndarray:
+    """Convert a world-frame gripper-site target into an arm-EEF target."""
+    target = np.asarray(gripper_site_target, dtype=float)
+    offset = np.asarray(eef_to_gripper_site_offset, dtype=float)
+    if target.shape != (3,) or offset.shape != (3,):
+        raise ValueError("gripper target and site offset must be three-dimensional")
+    if not np.all(np.isfinite(target)) or not np.all(np.isfinite(offset)):
+        raise ValueError("gripper target and site offset must be finite")
+    return target - offset
+
+
+def gripper_friction_proxy(normal_force_n: float, tangential_force_n: float) -> float:
+    """Return tangential / normal contact-force ratio.
+
+    This is a friction-utilization proxy during incipient or sliding contact,
+    not a calibrated material coefficient.
+    """
+    normal = float(normal_force_n)
+    tangential = float(tangential_force_n)
+    if not np.isfinite(normal) or not np.isfinite(tangential):
+        raise ValueError("contact forces must be finite")
+    if normal <= 0 or tangential < 0:
+        raise ValueError("normal force must be positive and tangential force non-negative")
+    return tangential / normal
+
