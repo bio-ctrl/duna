@@ -158,3 +158,63 @@ def test_gripper_pad_center_offset_uses_mean_live_collision_geom_centers():
     assert found_names == tuple(names)
     assert offset.tolist() == pytest.approx([0.0, 0.0, -0.015])
 
+def test_fingerpad_alignment_delta_maps_vertical_opening_axis_to_horizontal():
+    from types import SimpleNamespace
+    import numpy as np
+
+    from metis.adapters.robosuite import gripper_fingerpad_alignment_delta
+
+    names = [
+        "gripper0_right_left_fingerpad_collision",
+        "gripper0_right_right_fingerpad_collision",
+    ]
+    model = SimpleNamespace(
+        ngeom=2,
+        geom=lambda index: SimpleNamespace(name=names[index]),
+    )
+    # Opening axis is vertical; pad-pair extension is horizontal.
+    data = SimpleNamespace(
+        geom_xpos=np.asarray([
+            [0.44, 0.0, 0.04],
+            [0.44, 0.0, -0.04],
+        ])
+    )
+    env = SimpleNamespace(
+        sim=SimpleNamespace(
+            model=SimpleNamespace(_model=model),
+            data=SimpleNamespace(_data=data),
+        )
+    )
+    delta = gripper_fingerpad_alignment_delta(env, [0.4, 0.0, 0.0])
+    assert np.linalg.norm(delta) > 1.0
+
+
+def test_fingerpad_alignment_delta_returns_zero_for_already_aligned_geometry():
+    from types import SimpleNamespace
+    import numpy as np
+
+    from metis.adapters.robosuite import gripper_fingerpad_alignment_delta
+
+    names = [
+        "gripper0_right_left_fingerpad_collision",
+        "gripper0_right_right_fingerpad_collision",
+    ]
+    model = SimpleNamespace(
+        ngeom=2,
+        geom=lambda index: SimpleNamespace(name=names[index]),
+    )
+    data = SimpleNamespace(
+        geom_xpos=np.asarray([
+            [0.4, -0.03, -0.02],
+            [0.4, 0.03, -0.02],
+        ])
+    )
+    env = SimpleNamespace(
+        sim=SimpleNamespace(
+            model=SimpleNamespace(_model=model),
+            data=SimpleNamespace(_data=data),
+        )
+    )
+    delta = gripper_fingerpad_alignment_delta(env, [0.4, 0.0, 0.0])
+    assert np.linalg.norm(delta) == pytest.approx(0.0, abs=1e-7)
+
