@@ -46,6 +46,7 @@ DEFAULT_SEEDS = (11, 23, 37)
 CALIBRATION_SEEDS = (101, 103, 107)
 CANDIDATE_FORCE_CAPS_N = (14.0, 12.0, 10.0)
 MASS_MULTIPLIER = 4.0
+NOMINAL_CUBE_MASS_KG = 0.05
 EXPECTED_PERTURBED_MASS_KG = 0.20
 PERTURBATION_CHECKPOINT_M = 0.04
 PROBE_EFFORT_FRACTION = 0.05
@@ -290,6 +291,9 @@ def run_trial(
     recovery_state = "NOT_RUN"
     recovery_reason: str | None = None
     memory_status_after = "NOT_USED"
+    cube_mass_model_default_kg: float | None = None
+    cube_mass_normalization_scale: float | None = None
+    cube_mass_normalized_kg: float | None = None
     mass_before: float | None = None
     mass_after: float | None = None
     friction_before: float | None = None
@@ -321,6 +325,38 @@ def run_trial(
 
     try:
         observation = env.reset()
+
+        # robosuite Lift's stock cube mass is seed-dependent and is not the
+        # 0.05 kg nominal mass required by this controlled 4x perturbation.
+        # Normalize mass and inertia identically in both matched controllers
+        # before the grasp, preserving the cube geometry and inertial ratios.
+        cube_body_id = int(env.cube_body_id)
+        cube_mass_model_default_kg = float(
+            env.sim.model.body_mass[cube_body_id]
+        )
+        cube_inertia_model_default = np.asarray(
+            env.sim.model.body_inertia[cube_body_id], dtype=float
+        ).copy()
+        if (
+            not np.isfinite(cube_mass_model_default_kg)
+            or cube_mass_model_default_kg <= 0
+            or not np.all(np.isfinite(cube_inertia_model_default))
+        ):
+            raise RuntimeError(
+                "cube model mass/inertia was invalid; nominal normalization refused"
+            )
+        cube_mass_normalization_scale = (
+            NOMINAL_CUBE_MASS_KG / cube_mass_model_default_kg
+        )
+        env.sim.model.body_mass[cube_body_id] = NOMINAL_CUBE_MASS_KG
+        env.sim.model.body_inertia[cube_body_id] = (
+            cube_inertia_model_default * cube_mass_normalization_scale
+        )
+        env.sim.forward()
+        cube_mass_normalized_kg = float(
+            env.sim.model.body_mass[cube_body_id]
+        )
+
         initial_cube = np.asarray(observation["cube_pos"], dtype=float).copy()
         initial_eef = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
         gripper_site_name, initial_gripper_offset = gripper_grasp_site_offset(
@@ -698,6 +734,9 @@ def run_trial(
             "grasp_acquired": grasp_acquired,
             "perturbation_applied": perturbation_applied,
             "mass_multiplier": MASS_MULTIPLIER if perturbation_applied else None,
+            "cube_mass_model_default_kg": cube_mass_model_default_kg,
+            "cube_mass_normalization_scale": cube_mass_normalization_scale,
+            "cube_mass_normalized_kg": cube_mass_normalized_kg,
             "mass_before_kg": mass_before,
             "mass_after_kg": mass_after if perturbation_applied else None,
             "mass_estimate_after_kg": None,
@@ -796,6 +835,7 @@ def run_benchmark(
             "seeds": selected_seeds,
             "control_frequency_hz": 20,
             "mass_multiplier": MASS_MULTIPLIER,
+            "nominal_cube_mass_before_perturbation_kg": NOMINAL_CUBE_MASS_KG,
             "expected_perturbed_cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
             "cube_sliding_friction_after_shift": FRICTION_AFTER,
             "perturbation_checkpoint_height_m": PERTURBATION_CHECKPOINT_M,
@@ -818,7 +858,8 @@ def run_benchmark(
         "aggregates": summarize_trials(rows),
         "interpretation_limits": [
             "This is a robosuite / MuJoCo Panda simulation experiment only; no physical arm is connected.",
-            "The 4x mass and inertia change, cube sliding-friction setting, and finger-actuator force limits are simulator model interventions.",
+            "The stock seed-dependent robosuite cube mass and inertia are normalized to 0.05 kg before grasping in both matched methods; the original model mass and scale factor are logged.",
+            "The 4x mass and inertia change from 0.05 kg to 0.20 kg, cube sliding-friction setting, and finger-actuator force limits are simulator model interventions.",
             "The requested 40 mm checkpoint is measured from the post-grasp finger-pad midpoint before the payload/friction/force-cap interventions.",
             "The Panda actuator force cap is an actuator-model limit, not a calibrated physical fingertip force or a hardware safety specification.",
             "The contact-utilization measurement is derived from MuJoCo contact wrenches and is not a calibrated material friction coefficient or physical force/torque sensor reading.",
