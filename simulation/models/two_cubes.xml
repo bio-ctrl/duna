@@ -1,0 +1,16 @@
+<mujoco model="metis_two_cubes">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="RK4"/>
+  <worldbody>
+    <light pos="0 0 4" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="3 3 0.1" rgba="0.25 0.25 0.28 1" friction="0.8 0.01 0.001"/>
+    <body name="light_cube" pos="-0.5 0 0.055">
+      <freejoint/>
+      <geom name="light_cube_geom" type="box" size="0.05 0.05 0.05" mass="0.05" rgba="0.2 0.55 0.9 1" friction="0.8 0.01 0.001"/>
+    </body>
+    <body name="heavy_cube" pos="0.5 0 0.055">
+      <freejoint/>
+      <geom name="heavy_cube_geom" type="box" size="0.05 0.05 0.05" mass="15.0" rgba="0.2 0.55 0.9 1" friction="0.8 0.01 0.001"/>
+    </body>
+  </worldbody>
+</mujoco>
