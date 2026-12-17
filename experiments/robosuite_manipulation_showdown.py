@@ -1,8 +1,8 @@
-"""Paired, simulation-only robosuite Lift comparison for METIS.
+"""Paired, simulation-only robosuite Lift comparison for Duna Robotics.
 
-The experiment gives Baseline and METIS the same seeded initial conditions.
+The experiment gives Baseline and Duna the same seeded initial conditions.
 After a simulator-confirmed grasp, both receive a 4x payload-mass change and
-a low-friction cube-surface intervention. METIS monitors object-to-EEF slip
+a low-friction cube-surface intervention. Duna monitors object-to-EEF slip
 and finger-pad contact-wrench ratios, then uses a bounded simulated contact
 probe to update a friction proxy before adapting its lift trajectory.
 
@@ -19,21 +19,20 @@ from typing import Any
 
 import numpy as np
 
-from metis.adapters.robosuite import (
+from duna.adapters.robosuite import (
     gripper_fingerpad_center_offset,
     gripper_fingerpad_alignment_delta,
     gripper_grasp_site_offset,
 )
-from metis.memory import MemoryStatus, PhysicalMemoryStore
-from metis.benchmarks.manipulation_showdown import (
+from duna.memory import MemoryStatus, PhysicalMemoryStore
+from duna.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
-    eef_target_for_gripper_site,
     eef_target_for_gripper_pad_center,
     gripper_friction_proxy,
 )
-from metis.recovery.loop import (
+from duna.recovery.loop import (
     ProbeMeasurement,
     RecoveryEvent,
     RecoveryState,
@@ -341,7 +340,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
 
         if grasp_acquired:
             # Both controllers begin from the same conservative default
-            # trajectory; METIS changes it only after valid residual evidence.
+            # trajectory; Duna changes it only after valid residual evidence.
             lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
             body_id = int(env.cube_body_id)
             friction_proxy_before = _gripper_cube_friction_proxy(env, body_id)
@@ -396,11 +395,11 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 recovery_state = RecoveryState.INSUFFICIENT_EVIDENCE.value
                 memory_status_after = MemoryStatus.STALE.value
                 failure_reason = (
-                    "METIS recovery failed closed: no pre-intervention finger-pad "
+                    "Duna recovery failed closed: no pre-intervention finger-pad "
                     "contact-wrench ratio was available to initialize comparable memory"
                 )
             elif method == "METIS":
-                memory_path = Path(".metis_tmp") / f"memory_{robot}_{seed}.json"
+                memory_path = Path(".duna_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
                 memory.add_estimate(
@@ -497,7 +496,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 recovery_latency_s = recovery_steps / 20.0
                 if recovery_decision.state is RecoveryState.READY_FOR_REPLAN:
                     if friction_estimate_after is None or friction_proxy_before is None:
-                        failure_reason = "METIS recovery did not provide an updated contact-friction-utilization estimate"
+                        failure_reason = "Duna recovery did not provide an updated contact-friction-utilization estimate"
                     else:
                         ratio = max(friction_estimate_after, 1e-6) / max(friction_proxy_before, 1e-6)
                         lift_action_fraction = float(np.clip(
@@ -510,7 +509,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     friction_estimate_after = float(friction_proxy_before)
                 else:
                     failure_reason = (
-                        "METIS contact-residual recovery did not establish CURRENT memory: "
+                        "Duna contact-residual recovery did not establish CURRENT memory: "
                         + recovery_decision.reason
                     )
 
@@ -630,7 +629,7 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
 
     validate_matched_initial_conditions(rows)
     return {
-        "benchmark": "METIS robosuite closed-loop Lift showdown",
+        "benchmark": "Duna Robotics robosuite closed-loop Lift showdown",
         "schema_version": 1,
         "configuration": {
             "robosuite_environment": "Lift",

@@ -1,4 +1,4 @@
-# METIS — Experiment Protocol
+# Duna Robotics — Experiment Protocol
 
 ## Objective
 
@@ -15,7 +15,7 @@ Record geometry, density/mass, friction, solver settings, timestep, initial pose
 ## Conditions
 
 1. **Baseline:** a clearly specified controller with fixed assumptions. Document its tuning and limitations.
-2. **METIS prototype:** initially a transparent, explicit estimator or rule-based system; replace components with learned methods only when there is a measurable reason.
+2. **Duna prototype:** initially a transparent, explicit estimator or rule-based system; replace components with learned methods only when there is a measurable reason.
 3. **Ablations:** vision-only, interaction-only, and combined evidence when the required sensors are available.
 
 Do not intentionally create unsafe or misleading physical demonstrations. In simulation, define force, velocity, and workspace constraints.

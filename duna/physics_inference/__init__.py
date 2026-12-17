@@ -5,7 +5,7 @@ validated inference method. Implementations must be benchmarked against
 simulator ground truth and documented baselines.
 """
 
-from metis.types import Observation, PhysicalEstimate
+from duna.types import Observation, PhysicalEstimate
 
 
 def estimate_mass_from_known_force(
@@ -15,7 +15,7 @@ def estimate_mass_from_known_force(
     """Return a simple Newtonian mass estimate for controlled, known-force data.
 
     This is a transparent system-identification baseline, not a novel learned
-    METIS model. It is valid only when force and acceleration are measured in
+    Duna model. It is valid only when force and acceleration are measured in
     a consistent frame and the net force assumptions are satisfied.
     """
     if applied_force_n <= 0:

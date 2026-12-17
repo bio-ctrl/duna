@@ -1,6 +1,6 @@
 import pytest
 
-from metis.benchmarks.manipulation_showdown import (
+from duna.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
@@ -75,7 +75,7 @@ def test_aggregate_summary_keeps_failed_trials_in_denominator():
     assert metis["mean_recovery_steps"] == pytest.approx(10.0)
 
 def test_eef_target_converts_gripper_site_target_through_live_offset():
-    from metis.benchmarks.manipulation_showdown import eef_target_for_gripper_site
+    from duna.benchmarks.manipulation_showdown import eef_target_for_gripper_site
 
     target = eef_target_for_gripper_site(
         [0.4, -0.1, 0.8],
@@ -85,13 +85,13 @@ def test_eef_target_converts_gripper_site_target_through_live_offset():
 
 
 def test_gripper_friction_proxy_uses_contact_wrench_ratio():
-    from metis.benchmarks.manipulation_showdown import gripper_friction_proxy
+    from duna.benchmarks.manipulation_showdown import gripper_friction_proxy
 
     assert gripper_friction_proxy(10.0, 0.8) == pytest.approx(0.08)
 
 
 def test_gripper_friction_proxy_rejects_no_normal_contact():
-    from metis.benchmarks.manipulation_showdown import gripper_friction_proxy
+    from duna.benchmarks.manipulation_showdown import gripper_friction_proxy
 
     with pytest.raises(ValueError, match="normal force"):
         gripper_friction_proxy(0.0, 0.8)
@@ -101,7 +101,7 @@ def test_gripper_frame_offset_uses_the_named_grip_site_world_position():
     from types import SimpleNamespace
     import numpy as np
 
-    from metis.adapters.robosuite import gripper_grasp_site_offset
+    from duna.adapters.robosuite import gripper_grasp_site_offset
 
     model = SimpleNamespace(
         nsite=1,
@@ -119,7 +119,7 @@ def test_gripper_frame_offset_uses_the_named_grip_site_world_position():
     assert offset.tolist() == pytest.approx([0.03, 0.0, 0.02])
 
 def test_eef_target_converts_pad_center_target_through_live_geometry_offset():
-    from metis.benchmarks.manipulation_showdown import eef_target_for_gripper_pad_center
+    from duna.benchmarks.manipulation_showdown import eef_target_for_gripper_pad_center
 
     target = eef_target_for_gripper_pad_center(
         [0.4, -0.1, 0.8],
@@ -132,7 +132,7 @@ def test_gripper_pad_center_offset_uses_mean_live_collision_geom_centers():
     from types import SimpleNamespace
     import numpy as np
 
-    from metis.adapters.robosuite import gripper_fingerpad_center_offset
+    from duna.adapters.robosuite import gripper_fingerpad_center_offset
 
     names = [
         "gripper0_right_finger1_pad_collision",
@@ -162,7 +162,7 @@ def test_fingerpad_alignment_delta_maps_vertical_opening_axis_to_horizontal():
     from types import SimpleNamespace
     import numpy as np
 
-    from metis.adapters.robosuite import gripper_fingerpad_alignment_delta
+    from duna.adapters.robosuite import gripper_fingerpad_alignment_delta
 
     names = [
         "gripper0_right_left_fingerpad_collision",
@@ -198,7 +198,7 @@ def test_fingerpad_alignment_delta_returns_zero_for_already_aligned_geometry():
     from types import SimpleNamespace
     import numpy as np
 
-    from metis.adapters.robosuite import gripper_fingerpad_alignment_delta
+    from duna.adapters.robosuite import gripper_fingerpad_alignment_delta
 
     names = [
         "gripper0_right_left_fingerpad_collision",

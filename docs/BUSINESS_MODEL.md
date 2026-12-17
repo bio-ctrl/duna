@@ -1,4 +1,4 @@
-# METIS — Business Model Hypothesis
+# Duna Robotics — Business Model Hypothesis
 
 ## Product
 
@@ -24,7 +24,7 @@ A vendor-neutral physical-intelligence software kernel / SDK integrated into rob
 2. Interview robotics engineers and buyers.
 3. Determine integration requirements and deployment constraints.
 4. Benchmark against in-house and third-party alternatives.
-5. Measure whether METIS improves success, cycle time, safety, energy, or cost.
+5. Measure whether Duna improves success, cycle time, safety, energy, or cost.
 6. Validate budget ownership and willingness to pay.
 
 ## Fundraising assumptions

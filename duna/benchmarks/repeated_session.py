@@ -1,4 +1,4 @@
-"""Adaptive repeated-session MuJoCo benchmark for METIS physical memory.
+"""Adaptive repeated-session MuJoCo benchmark for Duna physical memory.
 
 The experiment is intentionally limited to a single free body with known
 constant force, zero gravity, and contacts disabled. The adaptive design
@@ -17,7 +17,7 @@ from statistics import mean, median
 import mujoco
 import numpy as np
 
-from metis.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
+from duna.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
 
 
 @dataclass(frozen=True)
@@ -256,10 +256,10 @@ def run_benchmark(
         probe_episodes["cold_start"].append(12)
         probe_seconds["cold_start"].append(sum(probe.duration_s for probe in cold_errors))
 
-        # METIS starts with one experiment designed for the calibrated noise
+        # Duna starts with one experiment designed for the calibrated noise
         # and declared operating envelope. Blind memory shares this same seed
         # estimate but never validates it.
-        memory_path = Path(f"/tmp/metis-pme-v04-{trial_seed}.json")
+        memory_path = Path(f"/tmp/duna-pme-v04-{trial_seed}.json")
         store = PhysicalMemoryStore(memory_path)
         initial_probe = simulate_mass_probe(
             initial_mass,
@@ -287,7 +287,7 @@ def run_benchmark(
         store = PhysicalMemoryStore.load(memory_path)
         record = store.latest("object-001", "mass")
         if record is None:
-            raise RuntimeError("initial METIS physical memory did not persist")
+            raise RuntimeError("initial Duna physical memory did not persist")
 
         errors["metis_memory"][0].append(
             _relative_error_percent(record.value, initial_mass)
@@ -307,7 +307,7 @@ def run_benchmark(
             store = PhysicalMemoryStore.load(memory_path)
             record = store.latest("object-001", "mass")
             if record is None:
-                raise RuntimeError("persisted METIS memory unexpectedly missing")
+                raise RuntimeError("persisted Duna memory unexpectedly missing")
             validation = simulate_mass_probe(
                 truths[session_index],
                 seed=trial_seed + 30_000 + session_index * 1_000,
@@ -369,7 +369,7 @@ def run_benchmark(
             store.save()
             record = store.latest("object-001", "mass")
             if record is None:
-                raise RuntimeError("updated METIS physical memory did not persist")
+                raise RuntimeError("updated Duna physical memory did not persist")
             errors["metis_memory"][session_index].append(
                 _relative_error_percent(record.value, truths[session_index])
             )
@@ -401,7 +401,7 @@ def run_benchmark(
         }
 
     return {
-        "benchmark": "METIS PME v0.4 adaptive repeated-session benchmark",
+        "benchmark": "Duna PME v0.4 adaptive repeated-session benchmark",
         "seed": seed,
         "trials": trials,
         "session_truth_masses_kg": dict(zip(names, truths)),

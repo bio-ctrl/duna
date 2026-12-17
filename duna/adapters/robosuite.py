@@ -1,7 +1,7 @@
 """Optional robosuite observation adapter.
 
 The conversion utility is intentionally independent of the robosuite import so
-METIS's core package remains lightweight and the adapter can be unit-tested
+Duna's core package remains lightweight and the adapter can be unit-tested
 without installing a simulator environment.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from metis.types import Observation
+from duna.types import Observation
 
 
 def flatten_numeric_observation(
@@ -279,7 +279,7 @@ def observation_from_robosuite(
     timestamp_s: float,
     source: str = "robosuite",
 ) -> Observation:
-    """Convert a robosuite observation dictionary into a METIS Observation.
+    """Convert a robosuite observation dictionary into a Duna Observation.
 
     This function consumes an observation returned by robosuite; it does not
     create an environment or issue robot actions.
@@ -364,7 +364,7 @@ def make_robosuite_manipulation_env(
         import robosuite
     except ImportError as exc:
         raise RuntimeError(
-            "robosuite is optional; install METIS with "
+            "robosuite is optional; install Duna with "
             "pip install -e '.[robotics]' to enable this environment."
         ) from exc
 

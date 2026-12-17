@@ -1,4 +1,4 @@
-# METIS — Research Hypotheses
+# Duna Robotics — Research Hypotheses
 
 These hypotheses are falsifiable. A failed hypothesis is a useful result.
 
@@ -13,7 +13,7 @@ These hypotheses are falsifiable. A failed hypothesis is a useful result.
 
 ## Experimental discipline
 
-- Define baselines before tuning METIS.
+- Define baselines before tuning Duna.
 - Split data by object / scene where possible to avoid leakage.
 - Report all tested scenarios, not only successful examples.
 - Include uncertainty calibration and out-of-distribution cases.

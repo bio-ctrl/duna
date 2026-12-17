@@ -14,13 +14,13 @@
 
 ## Baseline
 
-## METIS condition
+## Duna Robotics condition
 
 ## Configuration
 
 ## Metrics and results
 
-| Metric | Baseline | METIS | Notes |
+| Metric | Baseline | Duna Robotics | Notes |
 |---|---:|---:|---|
 | | | | |
 

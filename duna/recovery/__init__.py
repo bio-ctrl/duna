@@ -1,5 +1,5 @@
 """Simulation-only recovery planning API."""
-from metis.recovery.loop import (
+from duna.recovery.loop import (
     ProbeMeasurement,
     ProbeRequest,
     RecoveryDecision,

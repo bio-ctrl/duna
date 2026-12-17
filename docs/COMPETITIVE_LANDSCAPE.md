@@ -1,4 +1,4 @@
-# METIS — Competitive Landscape Review Plan
+# Duna Robotics — Competitive Landscape Review Plan
 
 **Status:** Initial taxonomy only. A current literature and competitor review has not yet been completed.
 
@@ -24,7 +24,7 @@ For every relevant paper, open-source project, or commercial product, record:
 - Robot embodiments and task scope.
 - Public code / weights and license.
 - Reported metrics and limitations.
-- What METIS could test that is not already addressed.
+- What Duna could test that is not already addressed.
 
 ## Rule for novelty claims
 

@@ -10,7 +10,7 @@ import json
 
 import numpy as np
 
-from metis.adapters.robosuite import make_robosuite_manipulation_env
+from duna.adapters.robosuite import make_robosuite_manipulation_env
 
 
 def main() -> None:

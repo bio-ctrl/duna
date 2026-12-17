@@ -1,4 +1,4 @@
-# METIS — 30-Day Build and Funding-Readiness Sprint
+# Duna Robotics — 30-Day Build and Funding-Readiness Sprint
 
 **Start:** 2026-12-17  
 **Target review:** 2027-01-15  
@@ -7,13 +7,13 @@
 
 ## Mission
 
-Produce a credible, reproducible METIS prototype and a truthful funding-readiness package within 30 days. Do not wait for the longer research roadmap to finish before preparing mentor, research-collaborator, and potential backer conversations.
+Produce a credible, reproducible Duna prototype and a truthful funding-readiness package within 30 days. Do not wait for the longer research roadmap to finish before preparing mentor, research-collaborator, and potential backer conversations.
 
 **Important distinction:** this sprint targets evidence and readiness, not a guaranteed financing close. No valuation, investor interest, customer demand, or fundraising commitment is assumed.
 
 ## The product to demonstrate
 
-**METIS Physical Memory Engine v0:** a simulation-first software component that stores versioned, evidence-linked physical estimates for an object; predicts its response under a defined interaction; detects when observed behaviour no longer matches the stored model; and flags the memory as stale rather than silently trusting it.
+**Duna Physical Memory Engine v0:** a simulation-first software component that stores versioned, evidence-linked physical estimates for an object; predicts its response under a defined interaction; detects when observed behaviour no longer matches the stored model; and flags the memory as stale rather than silently trusting it.
 
 Initial scope:
 - one simulated object family;
@@ -46,7 +46,7 @@ Start this in week one; do not wait for the final experiment.
 1. Define the exact problem, initial buyer, and integration point.
 2. Separate what is built, what is tested, and what remains a hypothesis.
 3. Prepare a short technical demonstration and reproducibility instructions.
-4. Document competitor comparisons and why METIS is not merely a wrapper around existing robotics stacks.
+4. Document competitor comparisons and why Duna is not merely a wrapper around existing robotics stacks.
 5. Build a transparent use-of-funds plan tied to measurable milestones (compute, research support, engineering, evaluation, and any supervised lab access).
 6. Prepare mentor and research-collaborator conversations first; use feedback to refine the investor case.
 
@@ -54,7 +54,7 @@ Any company formation, securities offering, fundraising solicitation, contracts,
 
 ## Funding-readiness gate on January 15
 
-METIS is ready for serious exploratory funding conversations only if the team can show:
+Duna is ready for serious exploratory funding conversations only if the team can show:
 - a working, reproducible prototype;
 - fair baseline comparisons;
 - quantified results, including failures;
@@ -76,4 +76,4 @@ Passing this gate does not guarantee investment. If technical evidence is weak, 
 
 ## Definition of success
 
-By January 15, METIS should have a narrow technical demonstration that an informed robotics engineer can reproduce and criticize, plus a credible package for adult-supported conversations with mentors, research partners, and potential funders. Funding itself is an external decision and is not a deliverable we can guarantee.
+By January 15, Duna should have a narrow technical demonstration that an informed robotics engineer can reproduce and criticize, plus a credible package for adult-supported conversations with mentors, research partners, and potential funders. Funding itself is an external decision and is not a deliverable we can guarantee.

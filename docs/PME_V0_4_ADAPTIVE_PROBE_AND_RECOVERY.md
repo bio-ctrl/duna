@@ -3,8 +3,8 @@
 **Status:** Implemented and executed in GitHub Actions.  
 **Latest test suite:** 39 passed in 0.58 seconds.  
 **Verification:** [CI run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889)  
-**Benchmark code:** [repeated_session.py](../metis/benchmarks/repeated_session.py)  
-**Recovery code:** [loop.py](../metis/recovery/loop.py)  
+**Benchmark code:** [repeated_session.py](../duna/benchmarks/repeated_session.py)  
+**Recovery code:** [loop.py](../duna/recovery/loop.py)  
 **Raw result summary:** [PME_V0_4_RESULTS.json](../experiments/PME_V0_4_RESULTS.json)
 
 ## 1. High-noise bottleneck: exact algorithmic correction
@@ -67,7 +67,7 @@ The high-noise false-stale rate in this run was 1/60 (1.67%). This is a small te
 
 ## 2. Self-adapting recovery state machine
 
-`metis/recovery/loop.py` implements a simulation-only, fail-closed recovery planner.
+`duna/recovery/loop.py` implements a simulation-only, fail-closed recovery planner.
 
 **Trigger inputs**
 - prediction residual normalized by the combined stored and observation uncertainty;
@@ -102,7 +102,7 @@ The result can request that a downstream planner recompute a candidate plan. The
 
 ### 1D stick-slip surrogate
 
-`metis/contact/friction.py` provides a deterministic 1D Coulomb model with separate static and kinetic coefficients. It tests:
+`duna/contact/friction.py` provides a deterministic 1D Coulomb model with separate static and kinetic coefficients. It tests:
 - sticking below the static breakaway force (F_s=\mu_sN);
 - transition to sliding above breakaway;
 - deceleration and recapture into sticking when the load falls.
@@ -130,8 +130,8 @@ From the repository root:
 ```bash
 python -m pip install -e ".[dev]"
 pytest
-python -m metis.benchmarks.repeated_session --trials 30 --output artifacts/pme_v04_low_noise.json
-python -m metis.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/pme_v04_high_noise.json
+python -m duna.benchmarks.repeated_session --trials 30 --output artifacts/pme_v04_low_noise.json
+python -m duna.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/pme_v04_high_noise.json
 ```
 
 For optional robosuite support:
@@ -160,3 +160,6 @@ Next simulation gate: add a controlled contact-rich task that perturbs object/ta
 The recovery state machine also exposes `SimulationRecoveryLoop.recover(event, probe_provider)`. This method automatically advances the simulation-only state sequence: assess event, invalidate stale memory, invoke the supplied simulation probe callback, validate and store its result, and retry within the configured probe budget when uncertainty remains above target. A simulator callback exception or unsupported result type transitions to `HUMAN_REVIEW_REQUIRED`; no actuator action is issued. New tests exercise one-probe recovery, automatic second-probe retry and failure-closed behavior.
 
 The latest orchestration test run is [GitHub Actions run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889). The pytest job collected 39 tests and passed; its separate robosuite smoke job is also part of that workflow.
+
+
+> **Project identity note (2026-12-17):** This report was originally produced under the METIS name. The project is now Duna Robotics and the Python package is `duna`; the historical experiment attribution, run URLs, metrics, and limitations above remain unchanged.

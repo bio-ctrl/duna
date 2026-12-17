@@ -1,4 +1,4 @@
-"""Shared typed structures for the METIS prototype."""
+"""Shared typed structures for the Duna prototype."""
 
 from dataclasses import dataclass
 from typing import Mapping

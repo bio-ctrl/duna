@@ -1,7 +1,7 @@
 import pytest
 
-from metis.memory import MemoryStatus, PhysicalMemoryStore
-from metis.recovery.loop import (
+from duna.memory import MemoryStatus, PhysicalMemoryStore
+from duna.recovery.loop import (
     ProbeMeasurement,
     RecoveryEvent,
     RecoveryState,

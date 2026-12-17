@@ -1,4 +1,4 @@
-# METIS Physical Memory Engine — Research Specification
+# Duna Physical Memory Engine — Research Specification
 
 **Status:** Proposed research direction; not a validated capability.
 **Version:** 0.1
@@ -8,13 +8,13 @@
 
 A robot can estimate an object's physical properties during one interaction and still fail later if it forgets what it learned, applies stale estimates, or cannot recognize that the object's behaviour has changed.
 
-METIS will investigate a persistent, object-centred physical memory that stores evidence from interactions, tracks uncertainty and model age, detects changes in observed dynamics, and decides when prior knowledge is safe to reuse.
+Duna will investigate a persistent, object-centred physical memory that stores evidence from interactions, tracks uncertainty and model age, detects changes in observed dynamics, and decides when prior knowledge is safe to reuse.
 
 This is not a claim that robots have no memory or that online system identification is new. Persistent memory, system identification, adaptive control, world models, and robot foundation models are active research areas. The proposed contribution must be established by a literature review and controlled comparisons.
 
 ## 2. Proposed product
 
-**METIS Physical Memory Engine (PME):** a software component that maintains a versioned physical record for each encountered object or environment.
+**Duna Physical Memory Engine (PME):** a software component that maintains a versioned physical record for each encountered object or environment.
 
 A memory record may contain:
 - object and environment identifiers;
@@ -113,12 +113,12 @@ If these conditions fail, narrow or change the research question rather than dre
 - Simulation-first; no real-world robot control in this phase.
 - Never let an experimental estimator replace an independent safety controller.
 - Any future physical testing requires qualified adult supervision, an appropriate lab, and a documented safety review.
-- METIS is not being built as sentient or conscious AI. This project concerns measurable physical modelling, memory, prediction, and adaptation.
+- Duna is not being built as sentient or conscious AI. This project concerns measurable physical modelling, memory, prediction, and adaptation.
 - Company formation, fundraising, contracts, and legal decisions are outside this technical milestone and require parent/guardian and qualified professional involvement.
 
 ## 11. Novelty standard
 
-The phrase “never done before” is not a specification. METIS will earn a novelty claim only after:
+The phrase “never done before” is not a specification. Duna will earn a novelty claim only after:
 1. a documented search of papers, patents, open-source projects, and commercial systems;
 2. a precise statement of the closest prior methods;
 3. an apples-to-apples benchmark;
