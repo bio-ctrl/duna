@@ -1,0 +1,107 @@
+name: Render Fure Seed 401 Split-Screen Demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Approved matched Panda Lift seed"
+        required: true
+        default: "401"
+        type: choice
+        options:
+          - "401"
+  push:
+    branches:
+      - feat/fure-splitscreen-demo
+    paths:
+      - ".github/workflows/render-fure-splitscreen.yml"
+      - "experiments/render_fure_splitscreen.py"
+      - "experiments/robosuite_manipulation_showdown.py"
+      - "fure/**"
+
+permissions:
+  contents: read
+
+jobs:
+  render-seed-401:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MUJOCO_GL: osmesa
+      PYOPENGL_PLATFORM: osmesa
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install offscreen rendering system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libosmesa6 libgl1 libglfw3
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Fure robotics and video dependencies
+        run: python -m pip install -e ".[robotics,dev]"
+
+      - name: Verify the rendering stack
+        run: |
+          python - <<'PY'
+          import imageio
+          import imageio_ffmpeg
+          import mujoco
+          import robosuite
+          from PIL import Image
+          print("ImageIO:", imageio.__version__)
+          print("FFmpeg binary:", imageio_ffmpeg.get_ffmpeg_exe())
+          print("MuJoCo:", mujoco.__version__)
+          print("robosuite:", robosuite.__version__)
+          print("Pillow:", Image.__version__ if hasattr(Image, "__version__") else "available")
+          PY
+
+      - name: Render the matched Seed 401 Panda Lift comparison
+        run: |
+          python experiments/render_fure_splitscreen.py \
+            --seed 401 \
+            --fps 20 \
+            --camera agentview \
+            --output artifacts/fure_seed401_splitscreen.mp4
+
+      - name: Verify MP4 and metrics artifacts
+        run: |
+          test -s artifacts/fure_seed401_splitscreen.mp4
+          test -s artifacts/fure_seed401_splitscreen.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import imageio.v2 as imageio
+          video = Path("artifacts/fure_seed401_splitscreen.mp4")
+          with video.open("rb") as stream:
+              assert b"ftyp" in stream.read(64), "MP4 header missing"
+          metadata = json.loads(Path("artifacts/fure_seed401_splitscreen.json").read_text())
+          assert metadata["scenario"]["seed"] == 401
+          assert metadata["video"]["width"] == 1920
+          assert metadata["video"]["height"] == 1080
+          assert metadata["baseline"]["actuation_authorized"] is False
+          assert metadata["fure"]["actuation_authorized"] is False
+          reader = imageio.get_reader(str(video))
+          try:
+              frame = reader.get_data(0)
+              assert frame.shape == (1080, 1920, 3), frame.shape
+          finally:
+              reader.close()
+          print("Verified Seed 401 1920x1080 MP4 and metrics JSON.")
+          PY
+
+      - name: Upload Seed 401 MP4 and run metrics
+        uses: actions/upload-artifact@v4
+        with:
+          name: fure-seed401-splitscreen-mp4
+          path: |
+            artifacts/fure_seed401_splitscreen.mp4
+            artifacts/fure_seed401_splitscreen.json
+          if-no-files-found: error
+          retention-days: 30

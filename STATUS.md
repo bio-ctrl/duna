@@ -649,3 +649,13 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - Robotics job: robotics dependency installation, complete unit suite, robosuite smoke scenarios, Panda gentle-touch calibration / gated held-out evaluation, and artifact upload all completed successfully.
 - Both jobs reported `success`; no failure or pending job remained in this run. The earlier explicit test receipt remains 61 passed.
 - PR #5 remains open for review against `main`; no merge or physical-hardware validation is claimed.
+
+
+### 2026-12-17 — FURE SPLIT-SCREEN RENDERER BRANCH AND IMPLEMENTATION CHECKPOINT
+- Confirmed PR #5 was merged into `main` at `49bea5925bd787a097d837bb110ff244dd2a143b`; the Fure consolidation and 61-test package state are now on the default branch.
+- Created `feat/fure-splitscreen-demo` from that merged main commit.
+- Added optional offscreen RGB frame capture and per-step telemetry callbacks to the existing Panda Lift trial runner. Default benchmark behavior remains headless and unchanged when no callback is supplied.
+- Added `experiments/render_fure_splitscreen.py` for matched Seed 401 Baseline/Fure runs, synchronized 1920x1080 H.264 MP4 composition, live HUD fields, event timelines, and a simulation-only evidence boundary.
+- Added fast HUD composition, memory-event timeline, and MP4 export tests; added a manually dispatchable rendering workflow with a feature-branch push trigger and MP4/JSON artifact upload.
+- Rendering and CI execution are pending. No MP4 artifact or rendering pass is claimed in this checkpoint.
+- The selected Seed 401 comparison is explicitly an illustrative calibration trial; the merged calibration artifact records baseline post-intervention slip of approximately 3.134 mm and Fure slip of approximately 0.671 mm, with both simulated lifts completing. The aggregate calibration gate did not pass and held-out seeds remain reserved.
