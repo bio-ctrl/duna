@@ -39,3 +39,45 @@ def test_robosuite_observation_records_source_and_time():
     assert result.timestamp_s == 3.5
     assert result.source == "robosuite"
     assert result.values["robot0_eef_pos[1]"] == pytest.approx(0.1)
+
+
+
+class FakeRobosuiteEnv:
+    def __init__(self, five_tuple=False):
+        self.five_tuple = five_tuple
+        self.steps = 0
+
+    def reset(self):
+        obs = {"robot0_eef_pos": [0.0, 0.1, 0.2]}
+        return (obs, {}) if self.five_tuple else obs
+
+    def step(self, action):
+        self.steps += 1
+        obs = {"robot0_eef_pos": [0.1 * self.steps, 0.1, 0.2]}
+        if self.five_tuple:
+            return obs, 1.0, self.steps >= 2, False, {"action": action}
+        return obs, 1.0, self.steps >= 2, {"action": action}
+
+
+def test_robosuite_env_adapter_supports_four_tuple_api():
+    from metis.adapters.robosuite import RobosuiteEnvAdapter
+
+    adapter = RobosuiteEnvAdapter(FakeRobosuiteEnv(), control_timestep_s=0.02)
+    initial = adapter.reset()
+    next_obs, reward, done, info = adapter.step([0.0])
+    assert initial.timestamp_s == 0.0
+    assert next_obs.timestamp_s == pytest.approx(0.02)
+    assert reward == 1.0
+    assert not done
+    assert info["action"] == [0.0]
+
+
+def test_robosuite_env_adapter_supports_gymnasium_five_tuple_api():
+    from metis.adapters.robosuite import RobosuiteEnvAdapter
+
+    adapter = RobosuiteEnvAdapter(FakeRobosuiteEnv(five_tuple=True))
+    adapter.reset()
+    _, _, done, _ = adapter.step([0.0])
+    assert not done
+    _, _, done, _ = adapter.step([0.0])
+    assert done
