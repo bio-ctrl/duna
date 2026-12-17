@@ -17,7 +17,7 @@ from statistics import mean, median
 import mujoco
 import numpy as np
 
-from duna.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
+from fure.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 import pytest
 
-from duna.memory import MemoryStatus, PhysicalMemoryStore
-from duna.recovery.loop import (
+from fure.memory import MemoryStatus, PhysicalMemoryStore
+from fure.recovery.loop import (
     ProbeMeasurement,
     RecoveryEvent,
     RecoveryState,

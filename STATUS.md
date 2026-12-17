@@ -1,21 +1,21 @@
-# Duna Robotics — Master Project Status
+# Fure Robotics — Master Project Status
 
 **Last updated:** 2026-12-17  
-**Repository:** https://github.com/bio-ctrl/duna  
+**Repository:** https://github.com/bio-ctrl/fure-robotics  
 **Default branch:** `main`  
-**Company name:** Duna Robotics (working name; legal/trademark clearance not completed)  
-**Flagship technology:** Duna Physical Memory Engine  
+**Company name:** Fure Robotics (working name; legal/trademark clearance not completed)  
+**Flagship technology:** Fure Physical Memory Engine  
 **Status:** Research and prototype definition; no validated physical-intelligence performance claims yet.
 
 ---
 
 ## 1. Company definition — source of truth
 
-Duna Robotics is a deep-tech software company developing a hardware-agnostic physical-intelligence kernel for robots.
+Fure Robotics is developing a hardware-agnostic physical-memory and tactile-safety layer for physical robots.
 
 **Core thesis:** Build a reusable software layer that helps robots infer hidden physical properties of objects and environments, predict the consequences of actions, and adapt control decisions before and during movement.
 
-Duna Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Duna Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
+Fure Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Duna Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
 
 ### Initial target capabilities (research hypotheses)
 - Estimate object mass and related inertial properties.
@@ -595,3 +595,15 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - **Follow-up implementation:** Baseline now receives a deliberately aggressive vertical OSC output scale of 0.15 m per normalized vertical command, applied only after table-supported grasp and intervention. Duna retains the default 0.05 m mapping and its existing action slew limit. This is an intentionally aggressive simulation comparator, not a claim about all conventional controllers.
 - **Case A correction:** a rejected/unsafe pre-lift probe with measured margin below 1.5× gravity is now classified as a table-supported pre-lift rejection when live table contact and cube-bottom/table-height checks pass. It never authorizes lift.
 - **Next calibration:** rerun only seeds 401, 409, and 419 on the updated baseline policy. Held-out seeds remain reserved. The new implementation commit is `37510a8a40dd64c78795c32a7fcbe0559cb3ed72`; its CI is pending.
+
+
+### 2026-12-17 — Consolidated Progress & Rebrand to Fure Robotics
+- Created the isolated review branch `rebrand/fure-robotics` from the engineering branch head for PR #4 (`f0d39078f8c164b465e88194df2fd425b5a7c074`).
+- Consolidated the PR #4 engineering state, including the Gentle Set-Down Reflex, per-step contact/slip telemetry, pre-lift table-support rejection, and bounded simulated descent to verified table contact.
+- Incorporated PR #3's product-positioning headline and updated README identity to Fure Robotics; product positioning remains research-stage and does not claim validated physical-hardware performance.
+- Migrated the Python package path from `duna/` to `fure/`, changed distribution metadata to `fure-robotics`, and package discovery to `fure*`. Updated active Python imports in package modules, tests, and experiments.
+- Updated the CI workflow to run `compileall`, `ruff check`, and `pytest` against `fure/`, experiments, and tests. Workflow execution is the authoritative validation gate; no local execution is claimed in this ledger entry.
+- Historical METIS and Duna ledger entries and machine-readable experiment result files are retained without edits. Historical JSON keys and recorded results are not rewritten.
+- The previously recorded 61-test CI result remains a historical receipt only; this rebrand commit requires a fresh run before it can be treated as validated.
+- **Standing operating rule:** append a dated STATUS.md ledger entry at every recorded milestone, PR, experiment run, or rebrand checkpoint. Never rewrite or delete historical METIS or Duna entries.
+- Evidence state: consolidation and source migration are implemented on this review branch; compileall/Ruff/pytest results are pending CI execution. No new experiment or hardware validation is claimed.

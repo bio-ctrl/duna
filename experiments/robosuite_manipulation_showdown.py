@@ -19,13 +19,13 @@ from typing import Any
 
 import numpy as np
 
-from duna.adapters.robosuite import (
+from fure.adapters.robosuite import (
     gripper_fingerpad_center_offset,
     gripper_fingerpad_alignment_delta,
     gripper_grasp_site_offset,
 )
-from duna.memory import MemoryStatus, PhysicalMemoryStore
-from duna.benchmarks.manipulation_showdown import (
+from fure.memory import MemoryStatus, PhysicalMemoryStore
+from fure.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
@@ -37,7 +37,7 @@ from duna.benchmarks.manipulation_showdown import (
     coulomb_grip_margin_ratio,
     upward_acceleration_boundary_m_s2,
 )
-from duna.recovery.loop import (
+from fure.recovery.loop import (
     ProbeMeasurement,
     RecoveryEvent,
     RecoveryState,

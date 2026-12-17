@@ -1,14 +1,14 @@
-# Duna Robotics
+# Fure Robotics
 
-**Physical intelligence before action.**
+**The drop-in gentle reflex for physical robots.**
 
-Duna Robotics is developing a hardware-agnostic software kernel intended to help robots infer hidden physical properties, predict action consequences, and adapt their behaviour using visual observations and controlled physical interaction.
+Fure Robotics is developing a hardware-agnostic physical-memory and tactile-safety layer designed to help robots reason about contact, physical properties, and safe manipulation. By tracking real-time contact forces, detecting hidden changes in weight or friction, and running split-second micro-probes before committing force, Fure helps robots handle fragile or unpredictable objects without dropping or crushing them—and fails closed (`actuation_authorized=False`) whenever sensor evidence is uncertain.
 
-> **Research-stage project.** Duna Robotics now contains a tested versioned physical-memory prototype, repeated-session MuJoCo benchmarks, and an optional robosuite Panda Lift simulation adapter. It has not demonstrated physical hardware performance, camera/tactile inference, sim-to-real transfer, 50 ms end-to-end latency, cross-platform physical transfer, customer adoption, or commercial readiness.
+> **Research-stage project.** Fure Robotics now contains a tested versioned physical-memory prototype, repeated-session MuJoCo benchmarks, and an optional robosuite Panda Lift simulation adapter. It has not demonstrated physical hardware performance, camera/tactile inference, sim-to-real transfer, 50 ms end-to-end latency, cross-platform physical transfer, customer adoption, or commercial readiness.
 
-## Duna Physical Memory Engine
+## Fure Physical Memory Engine
 
-Duna Robotics develops the **Duna Physical Memory Engine (PME)**: a simulation-first, evidence-provenanced software layer for versioned physical-property estimates, uncertainty tracking, changed-condition detection, and cautious reuse of physical memory.
+Fure Robotics develops the **Fure Physical Memory Engine (PME)**: a simulation-first, evidence-provenanced software layer for versioned physical-property estimates, uncertainty tracking, changed-condition detection, and cautious reuse of physical memory.
 
 ## Start here
 
@@ -23,15 +23,15 @@ Duna Robotics develops the **Duna Physical Memory Engine (PME)**: a simulation-f
 
 ## First experiment
 
-The first experiment uses MuJoCo to create two visually similar cubes with different masses (0.05 kg and 15.0 kg). A documented baseline and a Duna Robotics experimental pipeline will be compared using explicit ground truth, estimation error, action outcomes, and latency measurements.
+The first experiment uses MuJoCo to create two visually similar cubes with different masses (0.05 kg and 15.0 kg). A documented baseline and a Fure Robotics experimental pipeline will be compared using explicit ground truth, estimation error, action outcomes, and latency measurements.
 
-The first notebook is designed to establish a reproducible simulation and baseline. It is not a finished demonstration of the full Duna Robotics concept.
+The first notebook is designed to establish a reproducible simulation and baseline. It is not a finished demonstration of the full Fure Robotics concept.
 
 ## Repository map
 
 - `STATUS.md` — living master status and append-only dated ledger.
 - `docs/` — company thesis, architecture, competitive review plan, hypotheses, protocol, and business model.
-- `duna/` — Python package for physical inference, versioned physical memory, adaptive probe design, simulation recovery planning, contact/friction surrogates, benchmark runners, and optional robotics adapters.
+- `fure/` — Python package for physical inference, versioned physical memory, adaptive probe design, simulation recovery planning, contact/friction surrogates, benchmark runners, and optional robotics adapters.
 - `simulation/` — MuJoCo model and scenario definitions.
 - `experiments/` — repeatable benchmark runners, versioned result files, two-embodiment robosuite smoke test, and experiment protocols.
 - `notebooks/` — Google Colab entry point.
@@ -55,4 +55,4 @@ No result is considered achieved unless the corresponding experiment has actuall
 
 ## Intended business model
 
-Duna Robotics intends to license software to robotics manufacturers, potentially using enterprise licensing and recurring per-unit royalties. This is a business hypothesis to validate with customers, technical differentiation, and unit economics—not an established commercial arrangement.
+Fure Robotics intends to license software to robotics manufacturers, potentially using enterprise licensing and recurring per-unit royalties. This is a business hypothesis to validate with customers, technical differentiation, and unit economics—not an established commercial arrangement.
