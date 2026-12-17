@@ -5,9 +5,47 @@ from typing import Any, Iterable
 
 import numpy as np
 
-ROBOTS = ("Panda", "UR5e")
-METHODS = ("Baseline", "METIS")
+ROBOTS = ("Panda",)
+METHODS = ("Baseline", "Duna")
 
+
+
+def coulomb_grip_margin_ratio(
+    mass_kg: float,
+    sliding_friction: float,
+    total_normal_force_n: float,
+    *,
+    gravity_m_s2: float = 9.81,
+) -> float:
+    """Return mu*N/(m*g), a first-order simulated Coulomb sticking-margin proxy."""
+    mass = float(mass_kg)
+    friction = float(sliding_friction)
+    normal = float(total_normal_force_n)
+    gravity = float(gravity_m_s2)
+    if not all(np.isfinite(value) for value in (mass, friction, normal, gravity)):
+        raise ValueError("grip-margin inputs must be finite")
+    if mass <= 0 or friction < 0 or normal < 0 or gravity <= 0:
+        raise ValueError("mass/gravity must be positive and friction/normal non-negative")
+    return float((friction * normal) / (mass * gravity))
+
+
+def upward_acceleration_boundary_m_s2(
+    mass_kg: float,
+    sliding_friction: float,
+    total_normal_force_n: float,
+    *,
+    gravity_m_s2: float = 9.81,
+) -> float:
+    """Return mu*N/m-g, the first-order upward-acceleration breakaway boundary."""
+    mass = float(mass_kg)
+    friction = float(sliding_friction)
+    normal = float(total_normal_force_n)
+    gravity = float(gravity_m_s2)
+    if not all(np.isfinite(value) for value in (mass, friction, normal, gravity)):
+        raise ValueError("acceleration-boundary inputs must be finite")
+    if mass <= 0 or friction < 0 or normal < 0 or gravity <= 0:
+        raise ValueError("mass/gravity must be positive and friction/normal non-negative")
+    return float((friction * normal / mass) - gravity)
 
 def relative_slip_distance(
     grasp_relative_position: Iterable[float],
@@ -35,7 +73,7 @@ def validate_matched_initial_conditions(rows: list[dict[str, Any]], atol: float 
             raise AssertionError(f"missing paired controller result for {key}: {sorted(pair)}")
         for field in ("initial_cube_position_m", "initial_eef_position_m"):
             left = np.asarray(pair["Baseline"][field], dtype=float)
-            right = np.asarray(pair["METIS"][field], dtype=float)
+            right = np.asarray(pair["Duna"][field], dtype=float)
             if left.shape != (3,) or right.shape != (3,) or not np.allclose(left, right, atol=atol, rtol=0):
                 raise AssertionError(f"unmatched {field} for robot/seed {key}")
 
@@ -100,6 +138,74 @@ def gripper_friction_proxy(normal_force_n: float, tangential_force_n: float) -> 
     if normal <= 0 or tangential < 0:
         raise ValueError("normal force must be positive and tangential force non-negative")
     return tangential / normal
+
+
+def contact_ratio_change_is_spike(
+    prior_ratio: float,
+    observed_ratio: float,
+    *,
+    relative_threshold: float = 0.10,
+) -> bool:
+    """Detect symmetric relative changes in a positive contact-wrench ratio."""
+    prior = float(prior_ratio)
+    observed = float(observed_ratio)
+    threshold = float(relative_threshold)
+    if not np.isfinite(prior) or prior < 0:
+        raise ValueError("prior contact ratio must be finite and non-negative")
+    if not np.isfinite(observed) or observed < 0:
+        raise ValueError("observed contact ratio must be finite and non-negative")
+    if not np.isfinite(threshold) or not 0 < threshold < 1:
+        raise ValueError("relative threshold must be finite and between zero and one")
+    if prior == 0.0 and observed == 0.0:
+        return False
+    epsilon = 1e-6
+    return bool(
+        abs(np.log(max(observed, epsilon) / max(prior, epsilon)))
+        >= np.log1p(threshold)
+    )
+
+
+def slew_limit_normalized_action(
+    previous_action: float,
+    requested_action: float,
+    *,
+    max_delta_per_step: float = 0.04,
+) -> float:
+    """Limit normalized action change per step; this is not SI acceleration."""
+    previous = float(previous_action)
+    requested = float(requested_action)
+    maximum_delta = float(max_delta_per_step)
+    if not np.isfinite(previous) or not np.isfinite(requested):
+        raise ValueError("normalized actions must be finite")
+    if not np.isfinite(maximum_delta) or maximum_delta <= 0:
+        raise ValueError("maximum action delta must be finite and positive")
+    return float(previous + np.clip(requested - previous, -maximum_delta, maximum_delta))
+
+
+def utilization_adjusted_lift_fraction(
+    friction_proxy_before: float,
+    friction_estimate_after: float,
+    *,
+    minimum_fraction: float = 0.25,
+    maximum_fraction: float = 1.0,
+) -> float:
+    """Reduce lift speed as measured contact-friction utilization increases.
+
+    The ratio is a dimensionless policy input, not a force or friction
+    coefficient. The returned value is only a simulation action fraction.
+    """
+    before = float(friction_proxy_before)
+    after = float(friction_estimate_after)
+    minimum = float(minimum_fraction)
+    maximum = float(maximum_fraction)
+    if not np.isfinite(before) or before <= 0:
+        raise ValueError("pre-intervention utilization must be finite and positive")
+    if not np.isfinite(after) or after < 0:
+        raise ValueError("updated utilization must be finite and non-negative")
+    if not (0 < minimum <= maximum <= 1):
+        raise ValueError("lift fractions must satisfy 0 < minimum <= maximum <= 1")
+    ratio = before / max(after, 1e-6)
+    return float(np.clip(np.sqrt(ratio), minimum, maximum))
 
 def eef_target_for_gripper_pad_center(
     pad_center_target: Iterable[float],

@@ -1,6 +1,6 @@
 import pytest
 
-from duna.benchmarks.repeated_session import (
+from fure.benchmarks.repeated_session import (
     predicted_relative_mass_std,
     run_benchmark,
     select_probe_duration,

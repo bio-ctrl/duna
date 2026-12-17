@@ -1,21 +1,21 @@
-# Duna Robotics — Master Project Status
+# Fure Robotics — Master Project Status
 
 **Last updated:** 2026-12-17  
-**Repository:** https://github.com/bio-ctrl/duna  
+**Repository:** https://github.com/bio-ctrl/fure-robotics  
 **Default branch:** `main`  
-**Company name:** Duna Robotics (working name; legal/trademark clearance not completed)  
-**Flagship technology:** Duna Physical Memory Engine  
+**Company name:** Fure Robotics (working name; legal/trademark clearance not completed)  
+**Flagship technology:** Fure Physical Memory Engine  
 **Status:** Research and prototype definition; no validated physical-intelligence performance claims yet.
 
 ---
 
 ## 1. Company definition — source of truth
 
-Duna Robotics is a deep-tech software company developing a hardware-agnostic physical-intelligence kernel for robots.
+Fure Robotics is developing a hardware-agnostic physical-memory and tactile-safety layer for physical robots.
 
 **Core thesis:** Build a reusable software layer that helps robots infer hidden physical properties of objects and environments, predict the consequences of actions, and adapt control decisions before and during movement.
 
-Duna Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Duna Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
+Fure Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Duna Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
 
 ### Initial target capabilities (research hypotheses)
 - Estimate object mass and related inertial properties.
@@ -377,3 +377,275 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Benchmarks and robotics checks:** both repeated-session noise configurations passed; robosuite smoke and paired Panda/UR5e showdown completed. Artifacts: [repeated-session](https://github.com/bio-ctrl/duna/actions/runs/50154556065/artifacts/17162578487) and [manipulation showdown](https://github.com/bio-ctrl/duna/actions/runs/50154556065/artifacts/17162359570).
 - **Invariant audit:** lifecycle values remain PROVISIONAL / CURRENT / STALE / INSUFFICIENT_EVIDENCE; recovery authorization remains fail-closed with `actuation_authorized=False`; units, provenance, and control logic were not intentionally changed.
 - **Validation status: COMPLETE for the migration branch.** PR #1 remains draft/open and unmerged; repository `main` remains unchanged.
+
+---
+
+## Duna Robotics experiment ledger migration
+
+The following Duna-specific entries are appended verbatim from the prior Panda experiment branch. The preceding METIS-era history is retained byte-for-byte; no prior records are removed or rewritten.
+
+### 2026-12-17 — PANDA CONSTRAINED-GRIP SHOWDOWN IMPLEMENTATION (VALIDATION PENDING)
+
+- **Scope:** Duna repository only. This experiment is Panda / robosuite Lift simulation-only. No physical robot is connected; `actuation_authorized=False` remains invariant. EGS, Ceres, and Clymene remain untouched.
+- **Branch:** `exp/panda-constrained-grip-showdown`, created from the merged Duna `main` commit `35c94cb329e5228a54a7a3bc6335c52818bc67a5`.
+- **Rebrand history:** PR #1 was merged by the repository owner; Duna Robotics and the `duna` package are now on `main`. Earlier ledger statements about PR #1 being open/unmerged are historical snapshots and are not rewritten.
+- **Implementation commit before this ledger update:** `a9bf429238372f95d1f0b51c4dadc6146fdd8f89`.
+- **Controller policy correction:** added `utilization_adjusted_lift_fraction` using `ratio = friction_proxy_before / max(friction_estimate_after, 1e-6)`. Unit tests check that higher measured contact-friction utilization strictly reduces the resulting lift-action fraction and that invalid evidence is rejected.
+- **Mid-lift perturbation:** the matched Panda trials first ascend to a measured 40 mm finger-pad-midpoint checkpoint. Only then does the experiment apply the 4.0x cube mass/inertia change, require the configured default cube mass to yield exactly 0.20 kg, set cube sliding friction to 0.08, and cap each of the two force-limited Panda finger actuators at the candidate symmetric force range (±14 N, then ±12 N and ±10 N only if needed). Original actuator force ranges and actuator names are logged.
+- **Recovery provenance:** Duna uses the same dimensionless finger-pad/cube contact-wrench utilization proxy before and after intervention. The bounded 0.10 s / 5% simulated probe must retain contact, yield finite samples, and remain within a declared 3x-slip-trigger envelope before evidence can be accepted. The probe records that the prior memory was `STALE`; insufficient or unsafe evidence remains fail-closed.
+- **Seed separation:** calibration uses seeds `101, 103, 107`; held-out evaluation reserves seeds `11, 23, 37`. Calibration selects the first candidate cap meeting the predeclared baseline-failure / Duna-recovery gate. Held-out evaluation is skipped, not force-fit, if no candidate qualifies.
+- **Execution status at this entry:** **PENDING**. Calibration, held-out evaluation, pytest, and GitHub Actions have not yet been run for this branch. No success rate, recovery result, or trial metric is claimed in this entry. The eventual artifact is designed to retain full per-seed records, including failures and skipped perturbations.
+- **Historical records:** this entry is additive. Prior METIS results, metrics, limitations, and run links remain unchanged.
+
+
+
+### 2026-12-17 — PANDA CONSTRAINED-GRIP CALIBRATION AND HELD-OUT DIAGNOSTIC COMPLETED; BASELINE-BREAK NOT ACHIEVED
+
+- **Scope and safety:** Panda / robosuite Lift simulation only. No physical robot or hardware path exists. Every output row retains `actuation_authorized=False`; the recovery loop remains fail-closed. EGS, Ceres, and Clymene were not touched.
+- **Branch and review:** `exp/panda-constrained-grip-showdown`, based on `main` commit `35c94cb329e5228a54a7a3bc6335c52818bc67a5`. Implementation head for this run: `15137a21e6628da6b1d6b1ec82142714d2eacb47`. Draft PR #2: https://github.com/bio-ctrl/duna/pull/2. The branch is open and unmerged; `main` still points to `35c94cb329e5228a54a7a3bc6335c52818bc67a5`.
+- **Code and tests:** corrected utilization-to-action mapping is `ratio = friction_proxy_before / max(friction_estimate_after, 1e-6)`; tests check that a higher utilization index strictly reduces the returned lift-action fraction and that invalid/non-finite evidence is rejected. The paired validator now matches the `Duna` method label. Added a Panda-only calibrated experiment, seed-separated calibration/evaluation runner, force-cap checks, intervention telemetry, actual per-contact friction logging, and fail-closed static contact probe.
+- **Physical-model setup:** the stock robosuite Lift cube mass is seed-dependent (observed approximately 0.073–0.076 kg), so both matched methods normalize the cube's mass and inertia proportionally to 0.05 kg before grasping. At the checkpoint, the measured finger-pad midpoint rose 0.0376316–0.0376692 m (37.632–37.669 mm; accepted within the explicit 40 mm ±5 mm checkpoint window). The experiment then set mass/inertia to 0.20 kg (4×), configured cube sliding friction to 0.08, raised cube collision-geometry friction priority so the cube coefficient would govern contact mixing, and capped each of the two Panda finger actuators symmetrically at ±14 N, ±12 N, or ±10 N. Original model mass, normalization factor, actuator identities/ranges, geometry priorities, and per-contact effective friction values are retained in the artifact. The artifact records actual contact friction values per pair (typically 0.08; some held-out contacts were 0.0774783).
+- **Why the first experiments were invalid or uninformative:** the first attempt's strict 0.05 kg precondition failed against the stock robosuite cube mass, so no intended mass/force intervention was applied. After normalizing mass, equal-priority MuJoCo friction mixing masked the cube's 0.08 value because higher-friction finger pads could dominate; this was corrected by setting cube geom priority and checking live `contact.friction[0]`. A subsequent shared post-intervention diagnostic ascent let the cube slip before Duna could evaluate the change; that ascent was removed. The recovery decision now occurs immediately after the perturbation, post-change slip is measured from a fresh checkpoint reference, and the bounded 0.10 s probe is a static hold rather than an additional upward motion.
+- **Probe and memory semantics:** Duna stores a normalized pre-change contact-susceptibility reference of 1.0 and updates it from the inverse of sampled finger-pad/cube tangential-to-normal MuJoCo contact-wrench ratio. This is a derived dimensionless susceptibility index, not a material friction coefficient or calibrated physical sensor reading. The probe uses two simulation steps (0.10 s), retains the close command, and does not command further upward displacement. Evidence is accepted only with finite continuing-contact samples and post-change slip within the 9 mm declared envelope. Accepted measurements move memory `STALE → CURRENT` and loop state to `READY_FOR_REPLAN`; unsafe/insufficient measurements retain `STALE` and return `HUMAN_REVIEW_REQUIRED`. The returned replan recommendation never authorizes actuation.
+- **Calibration conclusion:** calibration seeds were `101, 103, 107`; held-out seeds `11, 23, 37` were not used for tuning. All candidates were run in the declared order:
+  - ±14 N: Baseline **0/3** successes; Duna **1/3** successes and accepted recovery.
+  - ±12 N: Baseline **0/3**; Duna **0/3**.
+  - ±10 N: Baseline **0/3**; Duna **0/3**.
+  - The predeclared calibration gate required Baseline ≤1/3 and Duna 3/3 with accepted `READY_FOR_REPLAN` / `CURRENT` evidence on every seed. **No candidate passed.**
+- **Held-out diagnostic conclusion:** to complete the requested independent-seed check without selecting a cap based on held-out outcomes, the predeclared primary cap ±14 N was run on seeds `11, 23, 37` and explicitly labelled diagnostic / non-confirmatory because calibration failed. Baseline task success was **0/3** and Duna task success was **0/3**. Duna did accept the probe and update memory on seeds 23 and 37 (2/3), but neither completed the lift; seed 11 failed closed and remained `STALE`. Therefore this run demonstrates a baseline-breaking condition but **does not demonstrate Duna recovery or a success-rate advantage**.
+- **CI:** [GitHub Actions run 50160880695](https://github.com/bio-ctrl/duna/actions/runs/50160880695) — both `pytest` and `robosuite-smoke` jobs **SUCCESS**. Standard pytest: **55 passed in 0.62 s**. Robotics-environment pytest: **55 passed in 0.71 s**. `ruff check duna experiments tests`, package compilation, Duna import/legacy-absence checks, repeated-session benchmarks, robosuite environment smoke scenarios, calibration, held-out diagnostic, and artifact upload all completed successfully. CI success means the workflow ran, not that manipulation succeeded.
+- **Complete machine-readable per-trial records:** [run 50160880695 manipulation artifact 17166417149](https://github.com/bio-ctrl/duna/actions/runs/50160880695/artifacts/17166417149). The artifact preserves every original trial-record field for all 18 calibration rows (3 candidate force caps × 3 seeds × 2 methods) and all 6 held-out diagnostic rows, including failures, missed recovery, lifecycle states, force/friction telemetry, and action fractions. The compact tables below reproduce the exact selected per-seed values from those records; `failure_reason=None` is retained for Baseline task failures exactly as emitted by the experiment (the task-success predicate is false).
+- **Calibration rows — all seeds and both methods (values copied from artifact):**
+
+| Cap (N/finger) | Seed | Method | Task success | Checkpoint (m) | Post-change max slip (m) | Raw contact ratio before → event | Inverse ratio at event → probe estimate | Probe calls / steps / s | Loop state | Memory during → after | Probe safe | Lift fraction | failure_reason |
+|---:|---:|---|---:|---:|---:|---:|---:|---:|---|---|---:|---:|---|
+| 14 | 101 | Baseline | false | 0.03763851616728919 | 0.13442061614721784 | 0.72004350291335 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 14 | 101 | Duna | false | 0.03763851616728919 | 0.04396555735653881 | 0.72004350291335 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 14 | 103 | Baseline | false | 0.03765340877282575 | 0.1349855780363871 | 0.42004740144579367 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 14 | 103 | Duna | false | 0.03765340877282575 | 0.04456420647439279 | 0.42004740144579367 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 14 | 107 | Baseline | false | 0.03766320535254031 | 0.13583071258400436 | 0.01249891745004624 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 14 | 107 | Duna | true | 0.03766320535254031 | 0.0013575170016578823 | 0.01249891745004624 → 0.08 | 12.5 → 12.76046436317461 | 1 / 2 / 0.10 | READY_FOR_REPLAN | STALE → CURRENT | true | 0.2799411617011293 | None |
+| 12 | 101 | Baseline | false | 0.03763851616728919 | 0.13441985820650879 | 0.72004350291335 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 12 | 101 | Duna | false | 0.03763851616728919 | 0.04398730046980303 | 0.72004350291335 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 12 | 103 | Baseline | false | 0.03765340877282575 | 0.13498535690718666 | 0.42004740144579367 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 12 | 103 | Duna | false | 0.03765340877282575 | 0.044581242090192284 | 0.42004740144579367 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 12 | 107 | Baseline | false | 0.03766320535254031 | 0.13585552936133716 | 0.01249891745004624 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 12 | 107 | Duna | false | 0.03766320535254031 | 0.023624325964134836 | 0.01249891745004624 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 10 | 101 | Baseline | false | 0.03763851616728919 | 0.13441916011859054 | 0.72004350291335 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 10 | 101 | Duna | false | 0.03763851616728919 | 0.04400983668623244 | 0.72004350291335 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 10 | 103 | Baseline | false | 0.03765340877282575 | 0.1349694245675144 | 0.42004740144579367 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 10 | 103 | Duna | false | 0.03765340877282575 | 0.04498108983933305 | 0.42004740144579367 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 10 | 107 | Baseline | false | 0.03766320535254031 | 0.13585242454517343 | 0.01249891745004624 → 0.08000000000000002 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 10 | 107 | Duna | false | 0.03766320535254031 | 0.0418424301244567 | 0.01249891745004624 → 0.08000000000000002 | 12.499999999999998 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+
+- **Held-out diagnostic rows — predeclared ±14 N cap; seeds were not used for calibration or cap selection:**
+
+| Seed | Method | Task success | Checkpoint (m) | Post-change max slip (m) | Raw contact ratio before → event | Inverse ratio at event → probe estimate | Probe calls / steps / s | Loop state | Memory during → after | Probe safe | Lift fraction | failure_reason |
+|---:|---|---:|---:|---:|---:|---:|---:|---|---|---:|---:|---|
+| 11 | Baseline | false | 0.03763533192873603 | 0.13471194141823975 | 0.5007991410718307 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 11 | Duna | false | 0.03763533192873603 | 0.0443891053362048 | 0.5007991410718307 → 0.08 | 12.5 → 1.0 | 1 / 2 / 0.10 | HUMAN_REVIEW_REQUIRED | STALE → STALE | false | 1.0 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| 23 | Baseline | false | 0.03766917759398214 | 0.13779201034483096 | 0.06824407698769265 → 0.08 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 23 | Duna | false | 0.03766917759398214 | 0.13577792415125614 | 0.06824407698769265 → 0.08 | 12.5 → 12.5 | 1 / 2 / 0.10 | READY_FOR_REPLAN | STALE → CURRENT | true | 0.282842712474619 | None |
+| 37 | Baseline | false | 0.037631644273352305 | 0.13375219810511565 | 0.056714834852519484 → 0.07747833643058372 | — | 0 / 0 / 0 | NOT_RUN | — → NOT_USED | — | 1.0 | None |
+| 37 | Duna | false | 0.037631644273352305 | 0.13371342544539677 | 0.056714834852519484 → 0.07747833643058372 | 12.90683365273265 → 12.5 | 1 / 2 / 0.10 | READY_FOR_REPLAN | STALE → CURRENT | true | 0.282842712474619 | None |
+
+- **Held-out aggregate (descriptive only):** Baseline 0/3 and Duna 0/3 task successes. Mean post-change slip was 0.1353744985527179 m for Baseline and 0.10459754866496167 m for Duna; neither met the Lift task success predicate. Duna triggered one two-step / 0.10 s probe on each held-out trial, but accepted memory updates on only 2/3; this is not a lift-recovery win.
+- **Interpretation and next gate:** the experiment now reliably applies the intended mid-lift mass, friction, and actuator-limit interventions and exposes a blind-baseline failure regime. Duna's bounded probe can sometimes produce `CURRENT` memory and a slower replan, but the held-out lift still failed on every seed. The system has **not** achieved the requested 0/3-or-1/3 Baseline versus 3/3 Duna contrast. Keep PR #2 draft/open; next work must diagnose why accepted estimates and slower action still fail to retain the cube, and establish a calibration gate on fresh seeds before claiming recovery. Do not tune or retroactively relabel the current held-out seeds.
+- This entry is additive and supersedes the earlier “VALIDATION PENDING” checkpoint as the current status. Earlier historical entries remain unchanged.
+
+
+### 2026-12-17 — RECOVERY-ACTION AUDIT AND NEXT POLICY REVISION (PRE-IMPLEMENTATION)
+
+- **User-directed scope:** continue only on `exp/panda-constrained-grip-showdown` and PR #2. Keep GitHub `main` untouched. Keep held-out seeds `11, 23, 37` reserved until the final evaluation. Fresh calibration seeds proposed for this revision: `211, 223, 227`.
+- **Historical evidence inspection:** read the full trial JSON from workflow run `50160880695` and current `experiments/robosuite_manipulation_showdown.py`. The old artifact did not record per-step slip samples or per-finger force/contact timelines, so exact millimeter displacement within each historical 0.10 s probe cannot be recovered. Accepted probes on held-out seeds 23/37 establish that their maximum slip during the probe was at most 9 mm; their final recorded maxima were 135.777924 mm and 133.713425 mm. Their additional large slip therefore occurred after the accepted probe, during the subsequent remaining-lift/hold path. Historical seeds 11 and calibration 101/103 exceeded the 9 mm probe safety envelope and did not proceed to lift.
+- **Existing command audit:** `_position_action` puts the normalized gripper command in action slot 6. Both the probe and post-probe lift already command `GRIPPER_CLOSE_COMMAND = +1.0`; the gripper is not being commanded open. Each Panda finger actuator's MuJoCo force range is capped at ±14 N (or a lower calibration candidate). The ±14 N range is a simulator actuator limit, not measured fingertip normal force. The post-probe lift uses a constant clipped action fraction of about 0.2828 on accepted held-out seeds, but has no explicit action slew/acceleration limit or dedicated post-probe stabilization stage.
+- **Root-cause evidence boundary:** the historical results prove large cube-to-EEF relative displacement during the later lift, but do not preserve end-of-trial fingerpad contact state or per-actuator force. Accordingly, they do not by themselves prove whether the final separation was caused by actuator saturation, loss of pad contact, or excessive lift dynamics.
+- **Proposed code revision before implementation:** (1) lower slip trigger from 3 mm to 1 mm; (2) raise an explicit recovery event at the checkpoint when the absolute log-change in the measured tangential/normal contact-wrench ratio is at least 10%, independent of direction; (3) after accepted `CURRENT` evidence, add a 0.20 s in-place hold with the existing full-close command and ≤±14 N actuator cap; (4) ramp the vertical normalized action with a 0.04-per-20-Hz-step slew bound instead of applying a constant fraction immediately; (5) monitor slip and both fingerpad contacts on every probe, stabilization, and lift step, abort upward motion on ≥1 mm slip or contact loss, and fail closed to `HUMAN_REVIEW_REQUIRED` / `STALE`; (6) record per-step slip in mm, pad contact counts/forces, actuator forces/controls, stage, and action commands for Baseline and Duna.
+- **Execution status:** no implementation changes or new simulation runs have been made for this policy revision at the time of this entry. The next code commit will append its own implementation/validation checkpoint, and the final fresh-seed experiment will append complete per-seed outcomes and artifact/run links. This is an additive ledger entry; no historical record was edited.
+
+
+### 2026-12-17 — PANDA GRIP-STABILIZATION POLICY IMPLEMENTED; FRESH-SEED VALIDATION PENDING
+
+- **Branch:** `exp/panda-constrained-grip-showdown`; PR #2 remains draft/open/unmerged. This work is isolated from `main`; EGS, Ceres, and Clymene remain untouched.
+- **Implementation head before this ledger commit:** `5448991b56a0111d60cbdf97e9eaeac4ec8188d9`.
+- **Trigger changes:** slip trigger lowered from 3 mm to 1 mm. Added a symmetric contact-wrench residual trigger when the absolute log-change in the observed tangential/normal ratio reaches 10%, so large increases and decreases both initiate recovery. A zero measured ratio is treated as finite boundary evidence via a 1e-6 numerical floor; no material friction coefficient is substituted.
+- **Post-probe action:** when a probe is accepted and memory reaches `CURRENT`, Duna holds the EEF position for 0.20 s, continues the existing normalized full-close command `+1.0`, and retains the configured per-finger actuator cap (never above ±14 N). The command is not increased beyond its normalized maximum.
+- **Lift action:** Duna applies a normalized vertical action slew bound of 0.04 per 20 Hz control step rather than jumping immediately to a constant action fraction. This is explicitly a normalized command-rate bound, not a calibrated SI acceleration.
+- **Fail-closed guard:** during probe, stabilization, remaining lift, and terminal hold, the experiment records both fingerpad/cube contact counts, contact forces, actuator forces and controls, gripper command, arm action, and slip in millimeters. A 1 mm post-probe slip or loss of either pad contact aborts further upward movement, holds the current simulator pose with the full-close command, marks memory `STALE`, and moves recovery to `HUMAN_REVIEW_REQUIRED`. Missing or rejected evidence does not proceed to lift.
+- **Historical slip timeline limitation:** prior CI artifact `17166417149` has only aggregate maxima; it lacks a separate probe-step trace. Accepted historical probes on held-out seeds 23 and 37 bounded probe slip to ≤9 mm, while subsequent combined probe-plus-lift maxima were 135.777924 mm and 133.713425 mm. New artifacts now preserve every post-intervention probe, stabilization, lift, abort-hold, and terminal-hold step. The exact historical probe millimeters cannot be reconstructed retrospectively.
+- **Calibration/evaluation separation:** calibration seeds are now fresh `211, 223, 227`; the held-out set remains `11, 23, 37` and is not used for tuning. Force-cap candidates remain ±14 N, ±12 N, and ±10 N, all within the ±14 N maximum. If calibration fails the predeclared gate, the held-out run is still labelled diagnostic/non-confirmatory at the predeclared primary cap.
+- **Tests added:** symmetric contact-residual trigger tests (up, down, and zero cases) and normalized action slew tests in both directions, alongside the existing monotonic utilization-scaling tests.
+- **Execution status:** code is committed and CI/calibration have been triggered or are pending. No new recovery success is claimed until the fresh-seed artifact is inspected. This entry is additive; the complete prior trial ledger is preserved verbatim.
+
+
+### 2026-12-17 — FRESH-SEED STEP-TRACE RESULT: FORCE-LIMIT / FRICTION MARGIN BLOCKER
+
+- **Run:** [GitHub Actions 50164445009](https://github.com/bio-ctrl/duna/actions/runs/50164445009), artifact [17168675181](https://github.com/bio-ctrl/duna/actions/runs/50164445009/artifacts/17168675181). Implementation commit `5448991b56a0111d60cbdf97e9eaeac4ec8188d9`; both CI jobs succeeded.
+- **Validation:** Ruff passed; standard pytest **59 passed in 0.50 s**; robotics pytest **59 passed in 0.82 s**; compilation, repeated-session benchmarks, robosuite smoke, fresh calibration, held-out diagnostic, and artifact upload succeeded.
+- **Seed separation:** fresh calibration seeds `211, 223, 227`; held-out seeds `11, 23, 37` remained reserved until calibration completed. All three candidate caps (±14 N, ±12 N, ±10 N) were tried. No candidate passed. Held-out evaluation used predeclared ±14 N and is diagnostic/non-confirmatory.
+- **Task results:** Baseline was **0/3** on every calibration cap and **0/3** on held-out. Duna was **0/3** on every calibration cap and **0/3** on held-out. All calibration Duna trials ended with `HUMAN_REVIEW_REQUIRED` and `STALE` memory. Held-out Duna seed 11 failed during the probe; seeds 23/37 entered the post-probe stabilization stage but were stopped by the 1 mm slip guard. No Duna remaining-lift ramp was executed in this run.
+- **Exact step trace — calibration Duna seeds:** on each candidate cap, seeds 211/223/227 had no fingerpad contacts (0/0) by the first 50 ms sample; slip was 31.714–32.461 mm at 50 ms and 44.007–45.008 mm at 100 ms. The gripper command was `+1.0`; each actuator output was already saturated at its ±cap limit. The probe was rejected and the controller did not proceed to lift.
+- **Exact step trace — held-out Duna seed 11:** 31.793 mm at 50 ms and 44.389 mm at 100 ms; both fingerpad contact counts were zero. Probe rejected; memory remained `STALE`.
+- **Exact step trace — held-out Duna seed 23:** slip 0.750 mm at 50 ms, 1.354 mm at 100 ms, and 1.681 mm at the first 50 ms stabilization sample. Both pads remained in contact (4/3 contact points). At the stabilization sample, summed pad normal force was 22.305 N and tangential load was 1.749 N; the two actuator outputs remained at −14 N / +14 N. The 1 mm recovery guard aborted the trial and memory was returned to `STALE`.
+- **Exact step trace — held-out Duna seed 37:** slip 0.899 mm at 50 ms, 1.567 mm at 100 ms, and 1.765 mm at the first stabilization sample. Both pads remained in contact (4/3 contact points). At the stabilization sample, summed pad normal force was 22.290 N and tangential load was 1.783 N; the two actuator outputs remained at −14 N / +14 N. The 1 mm recovery guard aborted the trial and memory was returned to `STALE`.
+- **Force-balance finding:** for a 0.20 kg cube at standard 9.81 m/s² gravity, weight is approximately **1.962 N**. At the measured two-pad normal loads in held-out seeds 23/37, a first-order `mu * sum(normal force)` estimate at `mu=0.08` gives only about **1.78 N** maximum vertical friction support, approximately **0.18–0.21 N below the cube's static weight**. The measured tangential load was at or near the friction boundary. This is a first-order Coulomb-friction check, not a full constrained-dynamics proof, but it explains why a slower vertical command cannot by itself create the missing static grip margin.
+- **Interpretation:** the new trigger, step-level telemetry, and 1 mm stop guard worked as intended. They prevented the old 13 cm-class post-probe slip from being followed by an uncontrolled remaining-lift sequence. They did **not** recover the task. The close command was already at its normalized maximum and actuator outputs were saturated at the allowed force cap. No claim of Duna lift recovery is made.
+- **Next controlled diagnostic proposal (not yet implemented):** (1) apply the same candidate ±14/±12/±10 N cap at environment reset, before approach and grasp, for both Baseline and Duna, so the cap is not introduced simultaneously with the 4× mass change; (2) retain the 1 mm event trigger but use a distinct 3 mm hard abort envelope during accepted-probe stabilization/lift (hysteresis), so the full 0.20 s hold and slew-limited lift can be tested when slip is 1–3 mm and both pads remain in contact; (3) calibrate only on fresh seeds `311, 313, 317`, then evaluate held-out `11, 23, 37` only after the calibration stage. If measured normal force remains below the static requirement under ±14 N, software-only vertical slowing/closing cannot solve the load; the grasp geometry or physical contact model must change.
+- This entry is additive; all prior calibration/held-out histories and exact trial data remain preserved.
+
+
+### 2026-12-17 — NEXT DIAGNOSTIC PLAN: PRE-GRASP FORCE CAP AND SEPARATE DETECTION / ABORT THRESHOLDS
+
+- **Reason:** the latest fresh-seed trace found that four Duna trials had already lost both pad contacts by 50 ms when the ±14 N force cap was first applied at the perturbation checkpoint. Held-out seeds 23/37 retained both pads but were stopped during stabilization at 1.68/1.77 mm, before the slew-limited lift. A first-order friction support estimate at measured normal load was still below the 0.20 kg cube weight.
+- **Next controlled test:** apply each candidate symmetric Panda finger actuator force range (±14 N, ±12 N, ±10 N) immediately after environment reset and before approach/grasp. Apply the same candidate to both Baseline and Duna for matched trials, and keep that cap active through perturbation and lift. Record that the cap was active before grasp as well as its original ranges and actuator identities.
+- **Threshold separation:** keep 1 mm as the anomaly detection trigger, but use a distinct 3 mm recovery abort envelope during the 0.20 s stabilization, remaining-lift ramp, and terminal hold. This hysteresis allows a short controlled stabilization and lets the slew-limited lift be exercised only when both pad contacts remain and slip stays below 3 mm; the initial event trigger remains at 1 mm.
+- **Seed boundary:** next calibration set will be fresh `311, 313, 317`. Held-out `11, 23, 37` remain excluded from force-cap and policy selection until all calibration candidates complete. The existing 211/223/227 calibration and current held-out records remain immutable historical results.
+- **Claim boundary:** this test will determine whether the force cap's timing caused the immediate contact loss and whether the 3 mm abort envelope permits a controlled lift under the existing 0.20 kg / 0.08-friction / ±14 N constraints. It does not presuppose a successful recovery. If measured force support remains below cube weight, do not claim that a software-only speed adjustment can overcome the missing static friction margin.
+- **Execution status:** plan recorded before code changes; implementation and fresh CI pending.
+
+
+### 2026-12-17 — PRE-GRASP FORCE-CAP / ABORT-HYSTERESIS DIAGNOSTIC IMPLEMENTED
+
+- **Implementation commit:** `fe2056a4e6dc09a8a575bf31a847587c8387be95`.
+- **Fresh calibration seeds:** `311, 313, 317`. Held-out `11, 23, 37` remain reserved and are only run after the calibration sweep completes.
+- **Force-cap timing:** each candidate force cap is now applied immediately after environment reset and nominal cube mass normalization, before approach or grasp, and remains active for both Baseline and Duna for the entire trial. The experiment logs whether the cap was installed before grasp, actuator names, and original force ranges. This removes the simultaneous checkpoint-time force-limit step change from the previous experiment.
+- **Threshold hysteresis:** the 1 mm slip threshold remains the anomaly detector; a separate 3 mm limit is now the abort envelope during post-probe stabilization, the remaining lift, and terminal hold. Probe evidence remains bounded to 3 mm and requires both pads to remain in contact. The vertical action ramp remains slew-limited to 0.04 normalized action units per 20 Hz step.
+- **Invariant:** no actuator range above ±14 N is used. The normalized close command remains +1.0; the code does not pretend that it can command more closure than the existing actuator interface allows. `actuation_authorized=False` remains unchanged.
+- **Execution status:** new CI and the fresh calibration/held-out run are pending. No performance or recovery result is claimed by this implementation entry.
+
+
+### 2026-12-17 — PRE-GRASP FORCE-CAP FRESH CALIBRATION AND HELD-OUT RESULT
+
+- **Run:** [GitHub Actions 50165686636](https://github.com/bio-ctrl/duna/actions/runs/50165686636), both jobs SUCCESS. Standard pytest **59 passed in 0.77 s**; robotics pytest **59 passed in 0.58 s**. Ruff, package/compile checks, repeated-session benchmarks, robosuite smoke, calibration, held-out diagnostic, and artifact upload succeeded.
+- **Experiment code commit:** `fe2056a4e6dc09a8a575bf31a847587c8387be95`. A subsequent diagnostics-string/formatting-only commit clarifying the 3 mm abort threshold is `b521b2ebd8a4b559af4078a91584d97471b0ea4e`; its CI run was queued at the time of this ledger append.
+- **Artifact:** [manipulation artifact 17168186890](https://github.com/bio-ctrl/duna/actions/runs/50165686636/artifacts/17168186890). It contains the full machine-readable per-trial rows and post-intervention per-step slip/contact/actuator/action traces.
+- **Force cap timing:** all matched Baseline and Duna trials applied the selected per-finger cap immediately after reset and before approach/grasp; all artifact rows confirm `gripper_force_cap_applied_before_grasp=True`. The cap then remained active through the 40 mm checkpoint and subsequent behavior.
+- **Threshold semantics:** event detection remained 1 mm plus the 10% symmetric contact-ratio residual trigger; the stabilization / remaining-lift / terminal-hold hard-abort threshold was 3 mm. Probe evidence also required both pads to remain contacting the cube and slip ≤3 mm. The vertical slew limit remained 0.04 normalized action units per 20 Hz step.
+- **Calibration seeds:** fresh `311, 313, 317`. Held-out `11, 23, 37` were not used to select a cap or tune the recovery policy. All three candidates were completed before the held-out diagnostic.
+- **Calibration totals:** Baseline 0/3 at ±14 N, ±12 N and ±10 N. Duna was 1/3 at ±14 N (seed 313), 0/3 at ±12 N, and 0/3 at ±10 N. The predeclared 3/3 Duna recovery gate therefore did not pass, so ±14 N remained the primary held-out cap and the held-out comparison is non-confirmatory.
+- **Held-out totals at ±14 N:** Baseline 0/3; Duna 0/3. Duna seed 11 failed in the probe; seed 23 completed probe and 0.20 s stabilization, entered remaining lift, then aborted at 3.061 mm and ended at 3.256 mm; seed 37 passed the probe but lost both pad contacts during stabilization, with slip jumping from 2.976 mm to 8.141 mm. The held-out task success criterion was not met on any seed.
+- **Force-cap calibration outcomes — all trial records, including failures:**
+
+| Cap / phase | Seed | Method | Task | Checkpoint (mm) | Probe max slip (mm) | Probe accepted | Stabilization | Recovery state | Memory after | Post-intervention max slip (mm) | Exact failure / abort reason |
+|---|---:|---|---|---:|---:|---|---|---|---|---:|---|
+| ±14 N calibration | 311 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 133.950 | None (task predicate false) |
+| ±14 N calibration | 311 | Duna | FAIL | 37.631 | 44.369 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.369 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±14 N calibration | 313 | Baseline | FAIL | 37.628 | — | — | — | NOT_RUN | NOT_USED | 133.982 | None (task predicate false) |
+| ±14 N calibration | 313 | Duna | PASS | 37.628 | 1.858 | Yes | PASS, 4 steps | READY_FOR_REPLAN | CURRENT | 2.098 | None |
+| ±14 N calibration | 317 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 134.132 | None (task predicate false) |
+| ±14 N calibration | 317 | Duna | FAIL | 37.631 | 43.433 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 43.433 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±12 N calibration | 311 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 133.953 | None (task predicate false) |
+| ±12 N calibration | 311 | Duna | FAIL | 37.631 | 44.365 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.365 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±12 N calibration | 313 | Baseline | FAIL | 37.628 | — | — | — | NOT_RUN | NOT_USED | 133.999 | None (task predicate false) |
+| ±12 N calibration | 313 | Duna | FAIL | 37.628 | 36.197 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 36.197 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±12 N calibration | 317 | Baseline | FAIL | 37.633 | — | — | — | NOT_RUN | NOT_USED | 134.144 | None (task predicate false) |
+| ±12 N calibration | 317 | Duna | FAIL | 37.633 | 44.550 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.550 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±10 N calibration | 311 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 133.951 | None (task predicate false) |
+| ±10 N calibration | 311 | Duna | FAIL | 37.631 | 44.379 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.379 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±10 N calibration | 313 | Baseline | FAIL | 37.628 | — | — | — | NOT_RUN | NOT_USED | 134.009 | None (task predicate false) |
+| ±10 N calibration | 313 | Duna | FAIL | 37.628 | 45.818 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 45.818 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±10 N calibration | 317 | Baseline | FAIL | 37.633 | — | — | — | NOT_RUN | NOT_USED | 134.148 | None (task predicate false) |
+| ±10 N calibration | 317 | Duna | FAIL | 37.633 | 44.573 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.573 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| Held-out ±14 N | 11 | Baseline | FAIL | 37.635 | — | — | — | NOT_RUN | NOT_USED | 134.705 | None (task predicate false) |
+| Held-out ±14 N | 11 | Duna | FAIL | 37.635 | 44.407 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.407 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| Held-out ±14 N | 23 | Baseline | FAIL | 37.669 | — | — | — | NOT_RUN | NOT_USED | 136.309 | None (task predicate false) |
+| Held-out ±14 N | 23 | Duna | FAIL | 37.669 | 1.788 | Yes | PASS, 4 steps | HUMAN_REVIEW_REQUIRED | STALE | 3.256 | post-probe lift aborted: slip reached the 3 mm abort envelope or a fingerpad lost cube contact |
+| Held-out ±14 N | 37 | Baseline | FAIL | 37.632 | — | — | — | NOT_RUN | NOT_USED | 133.779 | None (task predicate false) |
+| Held-out ±14 N | 37 | Duna | FAIL | 37.632 | 2.124 | Yes | FAIL, 4 steps | HUMAN_REVIEW_REQUIRED | STALE | 8.141 | post-probe stabilization failed: slip reached the 3 mm abort envelope or a fingerpad lost cube contact |
+
+- **Interpretation:** moving the actuator cap before grasp enabled Duna to succeed on one fresh calibration seed (313), which is a useful causal clue. It did not make the configuration robust across calibration seeds or transfer to the held-out set. Seeds 311/317 and held-out 11 lost both pads during the probe. Held-out 23 stabilized and entered the ramp before crossing 3 mm at 0.35 s. Held-out 37 crossed from 2.976 mm to 8.141 mm while losing both pads during one stabilization step. No held-out lift succeeded.
+- **Physical limit remains:** even successful seed 313 is a single calibration outcome; this test does not demonstrate 3/3 repeatability. Keep PR #2 draft/open. No claim of held-out recovery or a Duna performance advantage is made. The full unedited step traces in artifact 17168186890 are authoritative for per-step diagnostics.
+- This entry supersedes the previous pre-grasp-cap implementation checkpoint as the latest experiment record and is additive; all historical entries remain unchanged.
+
+
+### 2026-12-17 — FINAL CI / PR CHECKPOINT FOR PRE-GRASP-CAP DIAGNOSTIC
+
+- **Final diagnostic artifact source:** run 50165686636, artifact 17168186890; the exact 24 calibration and held-out trial rows are reproduced in the preceding ledger table, and the ZIP/JSON retain every per-step trace.
+- **Diagnostic conclusion:** the ±14 N candidate achieved one full calibration lift (seed 313) but no held-out Duna lift completed. ±12 N and ±10 N had zero Duna calibration successes. This is not a validated recovery result.
+- **Final code-text correction:** commit b521b2ebd8a4b559af4078a91584d97471b0ea4e clarifies that the stabilization/lift abort is 3 mm, not the 1 mm event-detection threshold. No control behavior was changed by that final wording/indentation correction.
+- **Final full CI validation:** [run 50166236099](https://github.com/bio-ctrl/duna/actions/runs/50166236099) — both jobs SUCCESS. Standard pytest **59 passed in 0.53 s**; robotics pytest **59 passed in 0.55 s**; Ruff, compilation, benchmark suite, robosuite smoke, calibration/held-out execution, and artifact upload all passed.
+- **Latest status-synchronized CI:** [run 50166385888](https://github.com/bio-ctrl/duna/actions/runs/50166385888) — both jobs SUCCESS; standard pytest **59 passed in 0.48 s** and robotics pytest **59 passed in 0.77 s**. This run re-executed the same calibration/held-out setup from the updated branch; the authoritative detailed table remains the artifact from run 50165686636.
+- **PR:** [#2](https://github.com/bio-ctrl/duna/pull/2) remains **OPEN / DRAFT / UNMERGED** with the latest experimental results and CI links in its description. The main branch remains unchanged. No physical hardware actuation was introduced; actuation_authorized=False remains invariant.
+- This entry is append-only and records the final validation/review state for this diagnostic iteration.
+
+### 2026-12-17 — GENTLE-TOUCH FEASIBILITY AND SET-DOWN REFLEX IMPLEMENTED; CALIBRATION PENDING
+
+- **Branch:** `research/panda-gentle-touch-setdown`, created from verified `main` SHA `35c94cb329e5228a54a7a3bc6335c52818bc67a5`. PR #2 remains untouched; no changes were pushed to `main`.
+- **Ledger reconciliation:** retained the original 380-line main-branch STATUS history byte-for-byte and appended the 184-line Duna experiment ledger from `exp/panda-constrained-grip-showdown`. This preserves the METIS-era historical entries and the complete PR #2 Duna experiment record without deleting or rewriting prior entries.
+- **Physics configuration implemented:** nominal cube mass 0.05 kg; 3× mass/inertia change to **0.15 kg** (weight 1.4715 N); initial cube sliding friction **0.12**; symmetric Panda per-finger actuator-model cap **±14 N** applied before approach/grasp. Calibration-only friction candidates are 0.12, 0.11, and 0.10. The 0.11/0.10 candidates are considered only after the 0.12 calibration candidate fails the measured baseline-break / Duna-success gate.
+- **Intervention timing:** mass and friction changes are applied after grasp acquisition while the cube is still table-supported, at a zero-height checkpoint, before any lift command. This makes Case A a genuine pre-lift rejection rather than an attempted mid-air recovery.
+- **Physics telemetry:** per-step logs now include actual combined fingerpad normal force, effective fingerpad/cube sliding coefficient, first-order Coulomb support bound `mu*N`, gravity load, measured EEF and cube upward acceleration, time-aligned upward demand, calculated breakaway acceleration boundary, and static/dynamic grip-margin proxies. These are MuJoCo simulation quantities, not calibrated physical sensor readings or separately identified static/kinetic material coefficients.
+- **Case A implemented:** if Duna's bounded probe finds the measured quasi-static Coulomb margin below 1.5× gravity, it does not lift. It records whether table support is independently verified from live cube/table contact plus cube-bottom/table-surface geometry. No physical actuation is authorized.
+- **Case B implemented:** if dynamic grip margin degrades during ascent while both pads remain in contact and slip remains inside the abort envelope, Duna requests a bounded simulated descent at normalized action fraction 0.05. It verifies live table contact and cube-bottom height before opening the gripper. If contact continuity is lost, slip exceeds the abort envelope, or table support cannot be verified, it stops and marks human review required; it does not claim a guaranteed set-down.
+- **Held-out protection:** fresh calibration seeds are 401, 409, and 419. Seeds 11, 23, and 37 are reserved and explicitly rejected as calibration inputs. The runner will not call the held-out benchmark unless every calibration seed shows a measured baseline friction-boundary crossing with slip and every Duna calibration trial completes with the required grip margin and CURRENT evidence. Parameters are frozen before any held-out run.
+- **Safety invariant:** all experiment outputs remain simulation-only and retain `actuation_authorized=False`. No physical robot driver or hardware path was added.
+- **Code and tests:** carried the reviewed Panda experiment baseline onto this fresh main-based branch; implemented the 0.15 kg / 0.12 friction challenge, acceleration-boundary telemetry, both set-down cases, and a calibration-gated held-out runner. Added unit tests for the first-principles Coulomb margin and acceleration-boundary calculations. CI has not yet executed this implementation; results remain **PENDING**.
+- **Important repository observation:** GitHub still reports PR #3 as OPEN / UNMERGED and `main` at `35c94cb...`; its README does not yet reflect the requested positioning update in the currently verifiable main snapshot. This was not modified as part of the physics branch.
+- **Next gate:** run static checks and fresh-seed calibration only. If calibration fails, preserve all outcomes, tune only within the predeclared friction candidates, and do not touch held-out seeds 11/23/37.
+
+### 2026-12-17 — FIRST GENTLE-TOUCH CALIBRATION FAILED; BASELINE DYNAMICS REDESIGN REQUIRED
+
+- **CI run:** [50169531386](https://github.com/bio-ctrl/duna/actions/runs/50169531386) completed its standard and robotics jobs successfully. Compilation passed, Ruff passed, and the full suite reported **61 passed**. Robosuite smoke passed.
+- **Calibration artifact:** [manipulation showdown artifact 17169012940](https://github.com/bio-ctrl/duna/actions/runs/50169531386/artifacts/17169012940). The workflow executed 18 calibration trials: three seeds (401, 409, 419) × Baseline/Duna × three friction candidates (0.12, 0.11, 0.10).
+- **Held-out protection worked:** no evaluation was run; seeds 11, 23, and 37 were untouched. No friction was frozen and no confirmatory result is claimed.
+- **Primary 0.12-friction result:** Baseline completed 2/3; its measured boundary-crossing gate passed only 1/3. Duna completed 2/3 accepted lifts; seed 409 failed its pre-lift probe safety envelope. The calibration gate correctly failed.
+- **Measured baseline dynamics:** stable-grasp baseline trials had peak upward EEF acceleration around **0.666–0.666 m/s²**. Their measured per-trial breakaway boundaries were approximately 10.87 m/s² (seed 401) and 6.50 m/s² (seed 419); acceleration remained about 7.98 and 5.27 m/s² below those boundaries, respectively. Seed 409 lost pad support and slipped, which is not evidence that the fast baseline crossed the friction boundary while maintaining a valid grasp.
+- **Duna seed 409:** the probe recorded a transient combined pad-normal force of about 1.09 N, a minimum Coulomb margin ratio around 0.125, and 3.017 mm slip at the end of the probe. The recovery loop rejected the probe; it did not lift. The object remained table-supported. This is a safety-rejection observation, not a successful lift.
+- **Friction sweeps:** 0.11 and 0.10 did not solve the baseline acceleration deficit and reduced Duna's margin on some seeds. These were exploratory calibration diagnostics; they did not produce a selected parameter set. The revised runner now permits a lower-friction candidate only when the baseline's measured acceleration shortfall is at most 1.0 m/s² and Duna's probe margin is already sufficient. Large controller deficits or weak Duna probes stop the sweep.
+- **Follow-up implementation:** Baseline now receives a deliberately aggressive vertical OSC output scale of 0.15 m per normalized vertical command, applied only after table-supported grasp and intervention. Duna retains the default 0.05 m mapping and its existing action slew limit. This is an intentionally aggressive simulation comparator, not a claim about all conventional controllers.
+- **Case A correction:** a rejected/unsafe pre-lift probe with measured margin below 1.5× gravity is now classified as a table-supported pre-lift rejection when live table contact and cube-bottom/table-height checks pass. It never authorizes lift.
+- **Next calibration:** rerun only seeds 401, 409, and 419 on the updated baseline policy. Held-out seeds remain reserved. The new implementation commit is `37510a8a40dd64c78795c32a7fcbe0559cb3ed72`; its CI is pending.
+
+
+### 2026-12-17 — Consolidated Progress & Rebrand to Fure Robotics
+- Created the isolated review branch `rebrand/fure-robotics` from the engineering branch head for PR #4 (`f0d39078f8c164b465e88194df2fd425b5a7c074`).
+- Consolidated the PR #4 engineering state, including the Gentle Set-Down Reflex, per-step contact/slip telemetry, pre-lift table-support rejection, and bounded simulated descent to verified table contact.
+- Incorporated PR #3's product-positioning headline and updated README identity to Fure Robotics; product positioning remains research-stage and does not claim validated physical-hardware performance.
+- Migrated the Python package path from `duna/` to `fure/`, changed distribution metadata to `fure-robotics`, and package discovery to `fure*`. Updated active Python imports in package modules, tests, and experiments.
+- Updated the CI workflow to run `compileall`, `ruff check`, and `pytest` against `fure/`, experiments, and tests. Workflow execution is the authoritative validation gate; no local execution is claimed in this ledger entry.
+- Historical METIS and Duna ledger entries and machine-readable experiment result files are retained without edits. Historical JSON keys and recorded results are not rewritten.
+- The previously recorded 61-test CI result remains a historical receipt only; this rebrand commit requires a fresh run before it can be treated as validated.
+- **Standing operating rule:** append a dated STATUS.md ledger entry at every recorded milestone, PR, experiment run, or rebrand checkpoint. Never rewrite or delete historical METIS or Duna entries.
+- Evidence state: consolidation and source migration are implemented on this review branch; compileall/Ruff/pytest results are pending CI execution. No new experiment or hardware validation is claimed.
+
+
+### 2026-12-17 — CONSOLIDATION REVIEW PR #5 OPENED
+- Opened [PR #5 — Fure Robotics consolidation and Python package migration](https://github.com/bio-ctrl/fure-robotics/pull/5) from `rebrand/fure-robotics` into `main`.
+- PR head at opening: `683d1563e02f4f2213f9d5f55a2a85508f397bf8`; base: `main` at `35c94cb329e5228a54a7a3bc6335c52818bc67a5`.
+- Review scope: consolidate PR #3 positioning and PR #4 engineering progress, migrate package identity to `fure-robotics`, and preserve append-only historical ledgers and experiment result schemas.
+- GitHub Actions run `50175397117` was created for the PR head and was queued at the time of this entry. Validation is not yet marked passed; compileall, Ruff, and pytest results must be read from the completed run.
+- PR #5 remains open for review; no merge into `main` has been performed.
+
+
+### 2026-12-17 — ACTIVE DOCUMENTATION IDENTITY MIGRATION COMPLETED
+- Updated the active company and technical documentation set to use Fure Robotics / Fure Physical Memory Engine naming, including the company thesis, architecture, research hypotheses, experiment protocol, business model, competitive review, open-source plan, and build sprint.
+- Updated the v0.4 report's project-identity note to identify Fure as the current name and Duna / `duna` as the former identity; historical experiment attribution, run URLs, metrics, and limitations remain intact.
+- Historical METIS and Duna STATUS ledger entries remain byte-for-byte unchanged; historical JSON result artifacts remain untouched.
+- This documentation-only checkpoint does not claim new test or experiment results. The review PR remains open and CI is the source of truth for validation.
+
+
+### 2026-12-17 — FURE CORE VALIDATION GATE PASSED; ROBOTICS SMOKE IN PROGRESS
+- GitHub Actions run [50175462138](https://github.com/bio-ctrl/fure-robotics/actions/runs/50175462138) executed the Fure package validation workflow against code commit `ff240a9d539d3e95a77758231ba2d975d9eb1127`. The later documentation-only commit does not change the validated Python source, package configuration, or workflow.
+- `python -m compileall -q fure experiments tests`: PASS.
+- `ruff check fure experiments tests`: PASS (`All checks passed!`).
+- `pytest`: PASS — 61 passed in 0.59 seconds.
+- Both repeated-session MuJoCo benchmark commands (standard and high-noise) completed successfully and their artifacts were uploaded by the workflow.
+- The separate robotics job also completed its dependency installation and full 61-test suite successfully; robosuite environment smoke and the gated Panda manipulation evaluation were still running when this entry was written.
+- This entry records the checks that have completed only. The complete two-job workflow is not yet marked successful, and no physical-hardware validation is claimed.
+
+
+### 2026-12-17 — FULL FURE CI VALIDATION GATE PASSED
+- GitHub Actions run [50175462138](https://github.com/bio-ctrl/fure-robotics/actions/runs/50175462138) completed with overall conclusion `success` on commit `ff240a9d539d3e95a77758231ba2d975d9eb1127`.
+- Core job: package install PASS; `python -m compileall -q fure experiments tests` PASS; `ruff check fure experiments tests` PASS; `pytest` PASS with 61 tests; standard and high-noise repeated-session MuJoCo benchmarks PASS; benchmark artifacts uploaded.
+- Robotics job: robotics dependency install PASS; full unit test suite PASS; robosuite environment smoke PASS; Panda gentle-touch calibration and gated held-out evaluation completed successfully; manipulation artifact uploaded.
+- Both jobs completed successfully. This is simulation / CI evidence only; it is not physical-hardware validation.
+- The validated Python package, tests, and workflow were unchanged by the subsequent documentation and STATUS-only commits. A second workflow run against the latest branch head is in progress as a final head-level confirmation.
+- PR #5 remains open against `main`; no merge has been performed.
+
+
+### 2026-12-17 — LATEST PR HEAD VALIDATION CONFIRMED GREEN
+- Final PR-head workflow [50175787287](https://github.com/bio-ctrl/fure-robotics/actions/runs/50175787287) completed successfully on branch commit `5a0f551f4fb64c737807e49f99177d9cee3df924`.
+- Core validation job: Fure package installation, `compileall`, Ruff, `pytest`, standard and high-noise MuJoCo benchmarks, and artifact upload all completed successfully.
+- Robotics job: robotics dependency installation, complete unit suite, robosuite smoke scenarios, Panda gentle-touch calibration / gated held-out evaluation, and artifact upload all completed successfully.
+- Both jobs reported `success`; no failure or pending job remained in this run. The earlier explicit test receipt remains 61 passed.
+- PR #5 remains open for review against `main`; no merge or physical-hardware validation is claimed.

@@ -1,4 +1,4 @@
-# Duna Robotics — Company Thesis
+# Fure Robotics — Company Thesis
 
 ## Mission
 

@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from duna.types import Observation
+from fure.types import Observation
 
 
 def flatten_numeric_observation(

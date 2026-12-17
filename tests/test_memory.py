@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from duna.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
+from fure.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
 
 
 def test_memory_round_trip_preserves_versions_and_provenance(tmp_path):

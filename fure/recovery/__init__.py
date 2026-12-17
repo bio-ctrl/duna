@@ -1,5 +1,5 @@
 """Simulation-only recovery planning API."""
-from duna.recovery.loop import (
+from fure.recovery.loop import (
     ProbeMeasurement,
     ProbeRequest,
     RecoveryDecision,

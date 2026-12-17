@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable
 from typing import Mapping
 
-from duna.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
+from fure.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
 
 
 class RecoveryState(str, Enum):

@@ -162,4 +162,4 @@ The recovery state machine also exposes `SimulationRecoveryLoop.recover(event, p
 The latest orchestration test run is [GitHub Actions run 49967981889](https://github.com/bio-ctrl/metis.ai/actions/runs/49967981889). The pytest job collected 39 tests and passed; its separate robosuite smoke job is also part of that workflow.
 
 
-> **Project identity note (2026-12-17):** This report was originally produced under the METIS name. The project is now Duna Robotics and the Python package is `duna`; the historical experiment attribution, run URLs, metrics, and limitations above remain unchanged.
+> **Project identity note (2026-12-17):** This report was originally produced under the METIS name. The project is now Fure Robotics and the Python package is `duna`; the historical experiment attribution, run URLs, metrics, and limitations above remain unchanged.

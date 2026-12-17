@@ -5,7 +5,7 @@ validated inference method. Implementations must be benchmarked against
 simulator ground truth and documented baselines.
 """
 
-from duna.types import Observation, PhysicalEstimate
+from fure.types import Observation, PhysicalEstimate
 
 
 def estimate_mass_from_known_force(

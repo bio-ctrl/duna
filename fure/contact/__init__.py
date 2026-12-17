@@ -1,5 +1,5 @@
 """Contact and friction modelling API."""
-from duna.contact.friction import (
+from fure.contact.friction import (
     FrictionParameters,
     FrictionRegime,
     FrictionState,
