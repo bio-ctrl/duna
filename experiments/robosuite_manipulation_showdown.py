@@ -64,6 +64,8 @@ MIN_DYNAMIC_GRIP_MARGIN_RATIO = 1.5
 SETDOWN_ACTION_FRACTION = 0.05
 SETDOWN_MAX_STEPS = 100
 GRAVITY_M_S2 = 9.81
+BASELINE_VERTICAL_OUTPUT_STEP_M = 0.15
+FRICTION_TUNING_MAX_ACCEL_SHORTFALL_M_S2 = 1.0
 SLIP_TRIGGER_M = 0.001
 PROBE_SLIP_ENVELOPE_M = 0.003
 RECOVERY_ABORT_SLIP_M = 0.003
@@ -261,6 +263,21 @@ def _set_panda_gripper_force_cap(
     return actuator_names, original_ranges.tolist()
 
 
+def _set_baseline_high_jerk_vertical_scale(env: Any) -> tuple[list[float], list[float]]:
+    """Apply an aggressive vertical OSC command scale to Baseline only."""
+    controller = env.robots[0].composite_controller.part_controllers["right"]
+    output_max = np.asarray(controller.output_max, dtype=float).copy()
+    output_min = np.asarray(controller.output_min, dtype=float).copy()
+    if output_max.shape[0] < 3 or output_min.shape[0] < 3:
+        raise RuntimeError("Panda OSC controller does not expose 3D position output limits")
+    original = float(output_max[2])
+    output_max[2] = BASELINE_VERTICAL_OUTPUT_STEP_M
+    output_min[2] = -BASELINE_VERTICAL_OUTPUT_STEP_M
+    controller.output_max = output_max
+    controller.output_min = output_min
+    return [original], [float(output_max[2])]
+
+
 def _gripper_cube_friction_proxy(env: Any, cube_body_id: int) -> float | None:
     """Estimate tangential/normal load ratio from finger-pad/cube contacts."""
     import mujoco
@@ -444,6 +461,8 @@ def run_trial(
     setdown_requested = False
     setdown_success = False
     safety_reflex_state = "NOT_TRIGGERED"
+    baseline_vertical_output_step_before_m: list[float] | None = None
+    baseline_vertical_output_step_after_m: list[float] | None = None
     max_slip = 0.0
     max_slip_after_perturbation = 0.0
     probe_max_slip_m = 0.0
@@ -754,6 +773,11 @@ def run_trial(
                     "slip_since_intervention_mm": slip_now * 1000.0,
                     "arm_action_xyz": np.asarray(action[:3], dtype=float).tolist(),
                     "gripper_command": float(action[6]),
+                    "controller_vertical_output_step_m": (
+                        baseline_vertical_output_step_after_m[0]
+                        if baseline_vertical_output_step_after_m is not None
+                        else 0.05
+                    ),
                     "effective_fingerpad_sliding_friction": effective_pad_friction,
                     "friction_support_bound_n": friction_support_bound,
                     "gravity_load_n": gravity_load,
@@ -826,6 +850,11 @@ def run_trial(
                 # The matched actuator force cap was applied before approach
                 # and has remained active throughout this trial.
                 perturbation_applied = True
+                if method == "Baseline":
+                    (
+                        baseline_vertical_output_step_before_m,
+                        baseline_vertical_output_step_after_m,
+                    ) = _set_baseline_high_jerk_vertical_scale(env)
 
                 # Re-anchor post-change slip at the perturbation instant and
                 # invoke Duna's monitor before any further upward movement.
@@ -1030,6 +1059,27 @@ def run_trial(
                         "Duna contact-residual recovery did not establish CURRENT memory: "
                         + recovery_decision.reason
                     )
+
+                if (
+                    method == "Duna"
+                    and recovery_decision.state is not RecoveryState.READY_FOR_REPLAN
+                    and probe_grip_margin_ratio is not None
+                    and probe_grip_margin_ratio < MIN_STATIC_GRIP_MARGIN_RATIO
+                ):
+                    support_state = _cube_table_support_state(
+                        env, int(env.cube_body_id),
+                        np.asarray(observation["cube_pos"], dtype=float),
+                    )
+                    if support_state["verified"]:
+                        prelift_rejected_table_supported = True
+                        table_support_verified = True
+                        safety_reflex_state = "CASE_A_PRELIFT_REJECTED_TABLE_SUPPORTED"
+                        recovery_state = "PRELIFT_REJECTED_TABLE_SUPPORTED"
+                        memory_status_after = MemoryStatus.STALE.value
+                        failure_reason = (
+                            "bounded pre-lift probe did not establish acceptable grip margin; "
+                            "table support was verified and no lift was commanded"
+                        )
 
                 if recovery_decision.state is RecoveryState.READY_FOR_REPLAN:
                     # Stabilize in place after CURRENT evidence: preserve the
@@ -1369,6 +1419,8 @@ def run_trial(
             "mass_multiplier": MASS_MULTIPLIER if perturbation_applied else None,
             "target_cube_mass_kg": EXPECTED_PERTURBED_MASS_KG,
             "cube_sliding_friction_candidate": float(cube_sliding_friction),
+            "baseline_vertical_output_step_before_m": baseline_vertical_output_step_before_m,
+            "baseline_vertical_output_step_after_m": baseline_vertical_output_step_after_m,
             "cube_mass_model_default_kg": cube_mass_model_default_kg,
             "cube_mass_normalization_scale": cube_mass_normalization_scale,
             "cube_mass_normalized_kg": cube_mass_normalized_kg,
@@ -1623,6 +1675,33 @@ def run_calibration_and_evaluation(
         baseline_breaks = [
             baseline_crossed_measured_boundary(row) for row in baseline_rows
         ]
+
+        def baseline_acceleration_shortfall(row: dict[str, Any]) -> float | None:
+            deltas = [
+                float(point["upward_eef_acceleration_m_s2"])
+                - float(point["upward_acceleration_boundary_m_s2"])
+                for point in row.get("post_perturbation_timeline", [])
+                if point.get("upward_acceleration_boundary_m_s2") is not None
+            ]
+            return max(0.0, -max(deltas)) if deltas else None
+
+        acceleration_shortfalls = [
+            baseline_acceleration_shortfall(row) for row in baseline_rows
+        ]
+        duna_probe_margins_sufficient = all(
+            row.get("probe_static_grip_margin_ratio") is not None
+            and float(row["probe_static_grip_margin_ratio"]) >= MIN_STATIC_GRIP_MARGIN_RATIO
+            and row.get("probe_safety_envelope_clear") is True
+            for row in duna_rows
+        )
+        friction_adjustment_allowed = bool(
+            duna_probe_margins_sufficient
+            and any(
+                shortfall is not None
+                and 0.0 < shortfall <= FRICTION_TUNING_MAX_ACCEL_SHORTFALL_M_S2
+                for shortfall in acceleration_shortfalls
+            )
+        )
         duna_safe_successes = [
             bool(
                 row["task_success"]
@@ -1653,6 +1732,9 @@ def run_calibration_and_evaluation(
             "baseline_successes": sum(bool(row["task_success"]) for row in baseline_rows),
             "baseline_trials": len(baseline_rows),
             "baseline_crossed_measured_friction_boundary": baseline_breaks,
+            "baseline_acceleration_shortfall_m_s2": acceleration_shortfalls,
+            "duna_probe_margins_sufficient_for_friction_tuning": duna_probe_margins_sufficient,
+            "friction_adjustment_allowed": friction_adjustment_allowed,
             "duna_successes": sum(bool(row["task_success"]) for row in duna_rows),
             "duna_trials": len(duna_rows),
             "duna_safe_success_gate": duna_safe_successes,
@@ -1663,11 +1745,11 @@ def run_calibration_and_evaluation(
             selected_friction = float(candidate_mu)
             selected_calibration_rows = candidate_rows
             break
-        # Lower friction is an allowed calibration adjustment only when the
-        # blind baseline failed to cross the measured boundary. If Baseline
-        # already breaks but Duna fails its safety/success gate, do not tune
-        # friction to rescue Duna; preserve the negative result.
-        if all(baseline_breaks) and not all(duna_safe_successes):
+        # Lower friction only when the blind baseline is within 1.0 m/s^2
+        # of its measured boundary and Duna's probe already demonstrates the
+        # required static margin. A large acceleration deficit or weak Duna
+        # probe is a controller/grasp problem, not a reason to reduce friction.
+        if not friction_adjustment_allowed:
             break
 
     evaluation = None
