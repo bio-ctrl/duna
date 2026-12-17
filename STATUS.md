@@ -131,3 +131,12 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 - Evidence supports that the initial baseline simulation executed and produced saved output. It does not demonstrate mass inference, force probing, parameter-estimation accuracy, latency, or the full METIS Physics Kernel.
 - Roadmap interpretation: M4 is PARTIALLY EXECUTED / IN PROGRESS, not complete. The baseline scene is running; the controlled-interaction experiment and measured inference comparison remain outstanding.
 - Next action: extend the notebook with a controlled force input, record the resulting acceleration, estimate mass using measured force divided by measured acceleration, and compare the estimate against simulator ground truth without using ground-truth mass as estimator input.
+
+
+### 2026-12-16 — CONTROLLED-FORCE MASS-ESTIMATION EXPERIMENT IMPLEMENTED
+- Added a new experiment section to `notebooks/metis_first_demo.ipynb` on `main`.
+- The experiment builds separate gravity-free, contact-free MuJoCo cube models for nominal 0.05 kg and 15.0 kg masses and applies the same 0.30 N horizontal force for 0.25 s at a 0.002 s timestep.
+- Acceleration is estimated from a quadratic fit to measured simulated position samples; the transparent baseline estimates mass as applied force divided by measured acceleration.
+- Simulator ground-truth mass is read only after estimation and is used only to calculate evaluation error.
+- Implementation status: COMMITTED. Execution status: NOT YET VERIFIED in Colab. No accuracy, latency, or successful-run claim is made.
+- M4 remains IN PROGRESS. Next action: reopen the updated notebook in Colab, run the new experiment cells, and inspect the printed estimates and plot. Record any error without changing the evidence status.
