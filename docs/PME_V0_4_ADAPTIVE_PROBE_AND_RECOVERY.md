@@ -130,8 +130,8 @@ From the repository root:
 ```bash
 python -m pip install -e ".[dev]"
 pytest
-python -m duna.benchmarks.repeated_session --trials 30 --output artifacts/pme_v04_low_noise.json
-python -m duna.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/pme_v04_high_noise.json
+python -m metis.benchmarks.repeated_session --trials 30 --output artifacts/pme_v04_low_noise.json
+python -m metis.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/pme_v04_high_noise.json
 ```
 
 For optional robosuite support:
@@ -153,7 +153,7 @@ Not demonstrated:
 - 50 ms end-to-end runtime;
 - control safety certification or prevention of all drops/crush events.
 
-Next simulation gate: add a controlled contact-rich task that perturbs object/table friction and payload properties during a run, measure slip onset and recovery outcome, and compare baseline versus Duna Robotics using identical initial states and safety limits. Only after that passes should the team plan a supervised physical-arm evaluation with lab staff and a robot-specific safety case.
+Next simulation gate: add a controlled contact-rich task that perturbs object/table friction and payload properties during a run, measure slip onset and recovery outcome, and compare baseline versus METIS using identical initial states and safety limits. Only after that passes should the team plan a supervised physical-arm evaluation with lab staff and a robot-specific safety case.
 
 ### End-to-end simulation orchestration
 
