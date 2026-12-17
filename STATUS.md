@@ -1,0 +1,111 @@
+# METIS — Master Project Status
+
+**Last updated:** 2026-12-16  
+**Repository:** https://github.com/bio-ctrl/metis.ai  
+**Default branch:** `main`  
+**Company name:** METIS (working name; legal/trademark clearance not completed)  
+**Flagship technology:** METIS Physics Kernel  
+**Status:** Research and prototype definition; no validated physical-intelligence performance claims yet.
+
+---
+
+## 1. Company definition — source of truth
+
+METIS is a deep-tech software company developing a hardware-agnostic physical-intelligence kernel for robots.
+
+**Core thesis:** Build a reusable software layer that helps robots infer hidden physical properties of objects and environments, predict the consequences of actions, and adapt control decisions before and during movement.
+
+METIS is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. METIS is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
+
+### Initial target capabilities (research hypotheses)
+- Estimate object mass and related inertial properties.
+- Estimate friction and contact behaviour.
+- Estimate centre of mass / centre of gravity where observable.
+- Estimate impedance or resistance during interaction.
+- Represent uncertainty rather than outputting unjustified certainty.
+- Predict likely outcomes of candidate actions.
+- Use safe, controlled interaction to improve estimates.
+- Transfer useful models across objects, tasks, and hardware platforms.
+
+These are goals, not capabilities already demonstrated.
+
+## 2. Product and first demonstration
+
+**First demo concept:** Two visually similar cubes with different physical properties:
+- light cube: nominal mass 0.05 kg;
+- heavy cube: nominal mass 15.0 kg.
+
+Compare a clearly defined baseline controller with a METIS experimental pipeline. The METIS side should gather observations, optionally use a bounded low-energy probe, estimate physical parameters and uncertainty, then select an action using those estimates.
+
+The demo should log ground truth, estimates, error, latency, contact forces, action outcomes, and safety-limit events. The baseline must be fair and documented. A fixed-torque baseline may be included as an illustrative weak baseline, but it must not be presented as representative of all conventional robotics.
+
+**Initial latency aspiration:** investigate whether useful estimates can be produced in a 50 ms window. This is a target to measure, not an achieved result or universal requirement.
+
+**Initial simulation environment:** MuJoCo, initially in Google Colab. GPU acceleration is optional for the first small rigid-body experiment; correctness and reproducibility come first.
+
+## 3. Business model and ambition
+
+- License the Physics Kernel as software to robotics manufacturers.
+- Explore recurring per-robot / per-unit royalties and enterprise licensing.
+- Target humanoid, industrial, logistics, and other robot platforms.
+- Long-term ambition: become a foundational physical-intelligence layer that multiple robot makers can build on.
+
+Historical planning assumptions included a $5M–$8M seed fundraising target and a Delaware C-Corp / post-money SAFE strategy. These are aspirations, not commitments, offers, a valuation, or evidence of investor interest. Any legal formation, securities, fundraising, or contract decisions require qualified adult and professional support; the founder is a minor.
+
+## 4. Roadmap and progress
+
+The original planning tracker described M1–M3 as complete and M4 as the current milestone. This is **planning/specification progress**, not proof that the technology works.
+
+| ID | Milestone | Status | Evidence boundary |
+|---|---|---|---|
+| M1 | Define the 50 ms physical-intelligence / physics-kernel thesis | COMPLETE — specification | Thesis documented; no performance validated |
+| M2 | Define zero-upfront-cost Chromebook + Google Colab workflow | COMPLETE — plan only | Colab environment not yet run |
+| M3 | Define METIS identity and split-screen demo specification | COMPLETE — specification | No demo video or measured result |
+| M4 | Run first reproducible MuJoCo simulation and generate demo artifact | CURRENT | Not yet executed |
+| M5 | Add HUD telemetry and edge-case perturbations (e.g. slippery contact, external disturbance) | NOT STARTED | Depends on M4 |
+| M6 | Publish a technically honest demo and begin carefully targeted outreach | NOT STARTED | Depends on reproducible results |
+| M7 | Evaluate company formation and fundraising readiness | NOT STARTED | Requires adult/professional legal and financial guidance |
+
+**Planning tracker:** 3/7 complete (42.9%).  
+**Technical validation:** 0 validated milestones claimed.  
+**Current next action:** open `notebooks/metis_first_demo.ipynb` in Google Colab, run the setup and baseline simulation cells, and record the first actual outputs.
+
+## 5. Dated execution ledger
+
+### 2026-12-16 — METIS repository initialized
+- Founder selected the company name METIS, replacing the earlier provisional name Kairos.
+- Confirmed the original company thesis remains unchanged: hardware-agnostic physical-intelligence software for robots.
+- Located the founder-created repository at `bio-ctrl/metis.ai`, default branch `main`.
+- Existing README contained only the repository title; no prior STATUS.md was present.
+- Initial project documentation, research scaffold, test scaffold, and Colab notebook are being established.
+- No MuJoCo experiment has been run in this session.
+- No 50 ms result, generalization result, proprietary dataset, customer, investor commitment, or fundraising result is claimed.
+- EGS, Ceres, and Clymene repositories are outside this project and must remain untouched.
+
+## 6. Permanent operating rules for every future update
+
+1. Read this `STATUS.md` from `main` before making project changes.
+2. Update this file whenever the founder shares meaningful progress, logs, screenshots, decisions, experiments, or blockers.
+3. Preserve the full dated execution ledger. Append new entries; do not rewrite or erase history.
+4. Update the roadmap checkboxes only when evidence supports the change. Planning is not execution.
+5. Distinguish **PROPOSED**, **IMPLEMENTED**, **EXECUTED**, **MEASURED**, and **INDEPENDENTLY VERIFIED**.
+6. Every experiment record should include date, commit, environment, software versions, configuration, seed, baseline, metrics, artifact path, and limitations where available.
+7. Never fabricate data, latency, accuracy, performance, simulation runs, hardware tests, customers, patents, funding, or external validation.
+8. Keep failed runs and negative results. They are useful engineering evidence.
+9. Do not claim novelty or “never done before” without a documented literature and competitor review. Describe METIS as a hypothesis until comparative evidence exists.
+10. Keep all METIS work isolated. Do not modify `bio-ctrl/EGS`, `bio-ctrl/ceres`, or `bio-ctrl/clymene`.
+11. Before legal formation, fundraising, signing contracts, or making securities-related decisions, involve a parent/guardian and qualified professionals.
+
+## 7. Research questions that must be answered
+
+- Which physical properties are observable from vision alone, and which require interaction?
+- What is the minimum safe and informative probe for each property?
+- How should the kernel represent uncertainty and unidentifiable parameters?
+- What is the right comparison against established system-identification, tactile-sensing, visual-tactile, and model-based control methods?
+- Can one learned representation transfer across object geometry, material, robot embodiment, and task?
+- What latency budget is useful end-to-end, including sensing, inference, planning, and actuation?
+- Does the kernel improve task success, safety, energy, cycle time, or robustness enough to justify licensing?
+
+---
+
+**Current state in one sentence:** METIS has a defined company thesis and initial experiment plan; the immediate job is to build a reproducible MuJoCo baseline and measure before making claims.
