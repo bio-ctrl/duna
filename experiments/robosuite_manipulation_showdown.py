@@ -301,6 +301,8 @@ def run_trial(
     friction_proxy_before: float | None = None
     friction_proxy_at_event: float | None = None
     friction_estimate_after: float | None = None
+    memory_status_during_probe: str | None = None
+    probe_safety_envelope_clear: bool | None = None
     perturbation_applied = False
     grasp_acquired = False
     lift_completed = False
@@ -410,6 +412,12 @@ def run_trial(
             mass_before = float(env.sim.model.body_mass[body_id])
             inertia_before = np.asarray(env.sim.model.body_inertia[body_id], dtype=float).copy()
             mass_after = mass_before * MASS_MULTIPLIER
+            mass_target_matches = bool(np.isclose(
+                mass_after,
+                EXPECTED_PERTURBED_MASS_KG,
+                rtol=0.0,
+                atol=1e-6,
+            ))
 
             def update_slip() -> None:
                 nonlocal max_slip
@@ -449,9 +457,16 @@ def run_trial(
                     "40 mm mid-lift perturbation checkpoint was not reached; "
                     "the perturbation was not applied"
                 )
+            elif not mass_target_matches:
+                failure_reason = (
+                    "Panda Lift cube did not start at the mass required for "
+                    "the specified 4x jump to 0.20 kg; the perturbation was not applied"
+                )
             else:
-                env.sim.model.body_mass[body_id] = mass_after
-                env.sim.model.body_inertia[body_id] = inertia_before * MASS_MULTIPLIER
+                env.sim.model.body_mass[body_id] = EXPECTED_PERTURBED_MASS_KG
+                env.sim.model.body_inertia[body_id] = (
+                    inertia_before * (EXPECTED_PERTURBED_MASS_KG / mass_before)
+                )
                 env.sim.forward()
 
                 friction_before = _set_cube_surface_friction(env, FRICTION_AFTER)
@@ -537,7 +552,12 @@ def run_trial(
 
                 def contact_residual_probe(request: Any) -> ProbeMeasurement:
                     nonlocal recovery_steps, recovery_probe_calls
+                    nonlocal memory_status_during_probe, probe_safety_envelope_clear
                     recovery_probe_calls += 1
+                    probe_prior = memory.latest(object_id, "contact_friction_utilization")
+                    memory_status_during_probe = (
+                        probe_prior.status.value if probe_prior is not None else "MISSING"
+                    )
                     samples: list[float] = []
                     probe_steps = max(1, int(round(request.duration_s * 20)))
                     for probe_index in range(probe_steps):
@@ -565,6 +585,14 @@ def run_trial(
                         # evidence; do not substitute MuJoCo model ground truth.
                         estimate = 0.0
                         estimate_std = 1.0
+                    # Accept the simulated probe only while finger-pad contact
+                    # remains observable, samples are finite, and relative slip
+                    # stays within a declared 3x-trigger envelope.
+                    probe_safety_envelope_clear = bool(
+                        samples
+                        and all(np.isfinite(value) for value in samples)
+                        and max_slip <= 3.0 * SLIP_TRIGGER_M
+                    )
                     return ProbeMeasurement(
                         value=estimate,
                         standard_deviation=estimate_std,
@@ -576,7 +604,7 @@ def run_trial(
                             "measurement_source": "finger-pad/cube MuJoCo contact-wrench ratio",
                             "sample_count": len(samples),
                         },
-                        safety_envelope_clear=True,
+                        safety_envelope_clear=bool(probe_safety_envelope_clear),
                         source="simulation",
                     )
 
@@ -612,7 +640,11 @@ def run_trial(
                 eef_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
                 _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_start)
                 lift_start = eef_start + live_pad_offset
-                lift_target = lift_start + np.array([0.0, 0.0, LIFT_HEIGHT_M - 0.02])
+                remaining_lift_height = max(
+                    0.0,
+                    LIFT_HEIGHT_M - PERTURBATION_CHECKPOINT_M - 0.02,
+                )
+                lift_target = lift_start + np.array([0.0, 0.0, remaining_lift_height])
                 action_fraction = lift_action_fraction
                 for _ in range(100):
                     eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
@@ -657,7 +689,7 @@ def run_trial(
             "perturbation_applied": perturbation_applied,
             "mass_multiplier": MASS_MULTIPLIER if perturbation_applied else None,
             "mass_before_kg": mass_before,
-            "mass_after_kg": mass_after,
+            "mass_after_kg": mass_after if perturbation_applied else None,
             "mass_estimate_after_kg": None,
             "friction_before": friction_before,
             "friction_after": friction_after,
@@ -672,6 +704,8 @@ def run_trial(
             "contact_friction_utilization_before": friction_proxy_before,
             "contact_friction_utilization_at_event": friction_proxy_at_event,
             "contact_friction_utilization_estimate_after": friction_estimate_after,
+            "memory_status_during_probe": memory_status_during_probe,
+            "probe_safety_envelope_clear": probe_safety_envelope_clear,
             "probe_measurement_source": (
                 "MuJoCo finger-pad/cube contact-wrench ratio proxy"
                 if method == "Duna" and recovery_probe_calls else "NOT_USED"
@@ -819,6 +853,8 @@ def run_calibration_and_evaluation(
             row["recovery_state"] == RecoveryState.READY_FOR_REPLAN.value
             and row["memory_status_after"] == MemoryStatus.CURRENT.value
             and row["recovery_probe_calls"] == 1
+            and row["memory_status_during_probe"] == MemoryStatus.STALE.value
+            and row["probe_safety_envelope_clear"] is True
             and row["actuation_authorized"] is False
             for row in duna_rows
         )

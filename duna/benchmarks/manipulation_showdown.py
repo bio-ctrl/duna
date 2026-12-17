@@ -35,7 +35,7 @@ def validate_matched_initial_conditions(rows: list[dict[str, Any]], atol: float 
             raise AssertionError(f"missing paired controller result for {key}: {sorted(pair)}")
         for field in ("initial_cube_position_m", "initial_eef_position_m"):
             left = np.asarray(pair["Baseline"][field], dtype=float)
-            right = np.asarray(pair["METIS"][field], dtype=float)
+            right = np.asarray(pair["Duna"][field], dtype=float)
             if left.shape != (3,) or right.shape != (3,) or not np.allclose(left, right, atol=atol, rtol=0):
                 raise AssertionError(f"unmatched {field} for robot/seed {key}")
 
