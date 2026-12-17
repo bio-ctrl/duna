@@ -250,3 +250,36 @@ def test_utilization_scaling_rejects_invalid_or_nonfinite_evidence():
         utilization_adjusted_lift_fraction(0.0, 0.2)
     with pytest.raises(ValueError, match="updated utilization"):
         utilization_adjusted_lift_fraction(0.2, float("nan"))
+
+
+
+def test_contact_ratio_change_trigger_is_symmetric_for_increase_and_decrease():
+    from duna.benchmarks.manipulation_showdown import contact_ratio_change_is_spike
+
+    assert contact_ratio_change_is_spike(0.068244, 0.08)
+    assert contact_ratio_change_is_spike(0.500799, 0.08)
+    assert not contact_ratio_change_is_spike(0.08, 0.085)
+
+
+def test_contact_ratio_change_trigger_rejects_invalid_values():
+    from duna.benchmarks.manipulation_showdown import contact_ratio_change_is_spike
+
+    with pytest.raises(ValueError, match="prior contact ratio"):
+        contact_ratio_change_is_spike(0.0, 0.1)
+    with pytest.raises(ValueError, match="observed contact ratio"):
+        contact_ratio_change_is_spike(0.1, float("nan"))
+
+
+def test_normalized_action_slew_limits_upward_and_downward_changes():
+    from duna.benchmarks.manipulation_showdown import slew_limit_normalized_action
+
+    assert slew_limit_normalized_action(0.0, 0.28) == pytest.approx(0.04)
+    assert slew_limit_normalized_action(0.20, 0.0) == pytest.approx(0.16)
+    assert slew_limit_normalized_action(0.20, 0.22) == pytest.approx(0.22)
+
+
+def test_normalized_action_slew_rejects_nonfinite_values():
+    from duna.benchmarks.manipulation_showdown import slew_limit_normalized_action
+
+    with pytest.raises(ValueError, match="actions must be finite"):
+        slew_limit_normalized_action(0.0, float("nan"))

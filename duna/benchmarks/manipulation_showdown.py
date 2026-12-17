@@ -102,6 +102,42 @@ def gripper_friction_proxy(normal_force_n: float, tangential_force_n: float) -> 
     return tangential / normal
 
 
+def contact_ratio_change_is_spike(
+    prior_ratio: float,
+    observed_ratio: float,
+    *,
+    relative_threshold: float = 0.10,
+) -> bool:
+    """Detect symmetric relative changes in a positive contact-wrench ratio."""
+    prior = float(prior_ratio)
+    observed = float(observed_ratio)
+    threshold = float(relative_threshold)
+    if not np.isfinite(prior) or prior <= 0:
+        raise ValueError("prior contact ratio must be finite and positive")
+    if not np.isfinite(observed) or observed <= 0:
+        raise ValueError("observed contact ratio must be finite and positive")
+    if not np.isfinite(threshold) or not 0 < threshold < 1:
+        raise ValueError("relative threshold must be finite and between zero and one")
+    return bool(abs(np.log(observed / prior)) >= np.log1p(threshold))
+
+
+def slew_limit_normalized_action(
+    previous_action: float,
+    requested_action: float,
+    *,
+    max_delta_per_step: float = 0.04,
+) -> float:
+    """Limit normalized action change per step; this is not SI acceleration."""
+    previous = float(previous_action)
+    requested = float(requested_action)
+    maximum_delta = float(max_delta_per_step)
+    if not np.isfinite(previous) or not np.isfinite(requested):
+        raise ValueError("normalized actions must be finite")
+    if not np.isfinite(maximum_delta) or maximum_delta <= 0:
+        raise ValueError("maximum action delta must be finite and positive")
+    return float(previous + np.clip(requested - previous, -maximum_delta, maximum_delta))
+
+
 def utilization_adjusted_lift_fraction(
     friction_proxy_before: float,
     friction_estimate_after: float,
