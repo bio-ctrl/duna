@@ -38,9 +38,10 @@ MASS_MULTIPLIER = 4.0
 PROBE_EFFORT_FRACTION = 0.05
 PROBE_DURATION_S = 0.5
 BASELINE_LIFT_ACTION_FRACTION = 1.0
-METIS_LIFT_ACTION_FRACTION = 0.25
+MIN_METIS_LIFT_ACTION_FRACTION = 0.25
+GRIPPER_OPEN_COMMAND = -1.0
+GRIPPER_CLOSE_COMMAND = 1.0
 LIFT_HEIGHT_M = 0.16
-SLIP_ALERT_DISTANCE_M = 0.012
 
 
 def _contact_force_peak(env: Any) -> float:
@@ -149,14 +150,14 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 if float(np.linalg.norm(target - eef_now)) <= tolerance:
                     break
                 step(_position_action(
-                    env, observation, target, gripper_command=1.0, max_action_fraction=1.0
+                    env, observation, target, gripper_command=GRIPPER_OPEN_COMMAND, max_action_fraction=1.0
                 ))
         # Close and maintain the gripper while the end-effector tracks the
         # grasp point. A task-specific grasp predicate, not reward, gates the
         # perturbation and subsequent lift.
         for _ in range(30):
             step(_position_action(
-                env, observation, grasp_target, gripper_command=-1.0, max_action_fraction=0.5
+                env, observation, grasp_target, gripper_command=GRIPPER_CLOSE_COMMAND, max_action_fraction=0.5
             ))
         grasp_acquired = bool(
             env._check_grasp(gripper=env.robots[0].gripper, object_geoms=env.cube)
@@ -224,7 +225,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     # any hardware or create a real-world safety parameter.
                     for _ in range(hold_steps):
                         hold = np.zeros(int(env.action_dim), dtype=float)
-                        hold[-1] = -1.0
+                        hold[-1] = GRIPPER_CLOSE_COMMAND
                         step(hold)
                         recovery_steps += 1
                     measured_mass = float(env.sim.model.body_mass[body_id])
@@ -257,14 +258,22 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             # Downstream policy response: baseline keeps its fixed, fast
             # normalized delta; METIS uses a slower trajectory after its
             # recovery loop returns READY_FOR_REPLAN.
+            lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
+            if method == "METIS" and recovery_state == RecoveryState.READY_FOR_REPLAN.value:
+                if mass_before is None or mass_estimate_after is None or mass_estimate_after <= 0:
+                    failure_reason = "METIS recovery did not provide a valid updated mass estimate"
+                else:
+                    mass_ratio = mass_estimate_after / mass_before
+                    lift_action_fraction = float(np.clip(
+                        BASELINE_LIFT_ACTION_FRACTION / mass_ratio,
+                        MIN_METIS_LIFT_ACTION_FRACTION,
+                        BASELINE_LIFT_ACTION_FRACTION,
+                    ))
+
             if method == "Baseline" or recovery_state == RecoveryState.READY_FOR_REPLAN.value:
                 lift_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
                 lift_target = lift_start + np.array([0.0, 0.0, LIFT_HEIGHT_M])
-                action_fraction = (
-                    BASELINE_LIFT_ACTION_FRACTION
-                    if method == "Baseline"
-                    else METIS_LIFT_ACTION_FRACTION
-                )
+                action_fraction = lift_action_fraction
                 for _ in range(100):
                     eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
                     if float(np.linalg.norm(lift_target - eef_now)) <= 0.008:
@@ -273,7 +282,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                         env,
                         observation,
                         lift_target,
-                        gripper_command=-1.0,
+                        gripper_command=GRIPPER_CLOSE_COMMAND,
                         max_action_fraction=action_fraction,
                     ))
                     object_now = np.asarray(observation["cube_pos"], dtype=float)
@@ -288,7 +297,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 for _ in range(10):
                     step(_position_action(
                         env, observation, hold_pose,
-                        gripper_command=-1.0, max_action_fraction=0.25
+                        gripper_command=GRIPPER_CLOSE_COMMAND, max_action_fraction=0.25
                     ))
                     object_now = np.asarray(observation["cube_pos"], dtype=float)
                     eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
@@ -320,6 +329,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 "MuJoCo model oracle with 1% declared standard deviation"
                 if method == "METIS" and perturbation_applied else "NOT_USED"
             ),
+            "lift_action_fraction": lift_action_fraction if perturbation_applied else None,
             "recovery_state": recovery_state,
             "memory_status_after": memory_status_after,
             "recovery_probe_calls": recovery_probe_calls,
@@ -367,7 +377,8 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
                 "Baseline": "closed-loop Cartesian grasp; fixed fast lift trajectory; no anomaly recovery",
                 "METIS": (
                     "same grasp; SimulationRecoveryLoop on scripted payload change; "
-                    "bounded 0.5 s hold probe; slower downstream lift after CURRENT memory"
+                    "bounded 0.5 s hold probe; downstream lift delta scales inversely "
+                    "with updated mass ratio after CURRENT memory"
                 ),
             },
             "trials_per_robot_method": len(seeds),
@@ -376,7 +387,8 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             "mass_multiplier": MASS_MULTIPLIER,
             "lift_height_m": LIFT_HEIGHT_M,
             "baseline_lift_action_fraction": BASELINE_LIFT_ACTION_FRACTION,
-            "metis_lift_action_fraction": METIS_LIFT_ACTION_FRACTION,
+            "metis_min_lift_action_fraction": MIN_METIS_LIFT_ACTION_FRACTION,
+            "gripper_action_convention": "open=-1.0, close=+1.0",
             "probe_duration_s": PROBE_DURATION_S,
             "probe_effort_fraction": PROBE_EFFORT_FRACTION,
             "slip_definition": (
