@@ -1,5 +1,5 @@
 import pytest
-from metis.physics_inference import estimate_mass_from_known_force
+from duna.physics_inference import estimate_mass_from_known_force
 
 
 def test_known_force_acceleration_mass_estimate():

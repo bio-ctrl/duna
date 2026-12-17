@@ -19,13 +19,13 @@ from typing import Any
 
 import numpy as np
 
-from metis.adapters.robosuite import (
+from duna.adapters.robosuite import (
     gripper_fingerpad_center_offset,
     gripper_fingerpad_alignment_delta,
     gripper_grasp_site_offset,
 )
-from metis.memory import MemoryStatus, PhysicalMemoryStore
-from metis.benchmarks.manipulation_showdown import (
+from duna.memory import MemoryStatus, PhysicalMemoryStore
+from duna.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
@@ -33,7 +33,7 @@ from metis.benchmarks.manipulation_showdown import (
     eef_target_for_gripper_pad_center,
     gripper_friction_proxy,
 )
-from metis.recovery.loop import (
+from duna.recovery.loop import (
     ProbeMeasurement,
     RecoveryEvent,
     RecoveryState,
@@ -400,7 +400,7 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                     "contact-wrench ratio was available to initialize comparable memory"
                 )
             elif method == "METIS":
-                memory_path = Path(".metis_tmp") / f"memory_{robot}_{seed}.json"
+                memory_path = Path(".duna_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
                 memory.add_estimate(

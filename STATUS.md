@@ -1,21 +1,21 @@
-# METIS — Master Project Status
+# Duna Robotics — Master Project Status
 
-**Last updated:** 2026-12-16  
-**Repository:** https://github.com/bio-ctrl/metis.ai  
+**Last updated:** 2026-12-17  
+**Repository:** https://github.com/bio-ctrl/duna  
 **Default branch:** `main`  
-**Company name:** METIS (working name; legal/trademark clearance not completed)  
-**Flagship technology:** METIS Physics Kernel  
+**Company name:** Duna Robotics (working name; legal/trademark clearance not completed)  
+**Flagship technology:** Duna Physical Memory Engine  
 **Status:** Research and prototype definition; no validated physical-intelligence performance claims yet.
 
 ---
 
 ## 1. Company definition — source of truth
 
-METIS is a deep-tech software company developing a hardware-agnostic physical-intelligence kernel for robots.
+Duna Robotics is a deep-tech software company developing a hardware-agnostic physical-intelligence kernel for robots.
 
 **Core thesis:** Build a reusable software layer that helps robots infer hidden physical properties of objects and environments, predict the consequences of actions, and adapt control decisions before and during movement.
 
-METIS is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. METIS is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
+Duna Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Duna Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
 
 ### Initial target capabilities (research hypotheses)
 - Estimate object mass and related inertial properties.
@@ -35,7 +35,7 @@ These are goals, not capabilities already demonstrated.
 - light cube: nominal mass 0.05 kg;
 - heavy cube: nominal mass 15.0 kg.
 
-Compare a clearly defined baseline controller with a METIS experimental pipeline. The METIS side should gather observations, optionally use a bounded low-energy probe, estimate physical parameters and uncertainty, then select an action using those estimates.
+Compare a clearly defined baseline controller with a Duna Robotics experimental pipeline. The Duna Robotics side should gather observations, optionally use a bounded low-energy probe, estimate physical parameters and uncertainty, then select an action using those estimates.
 
 The demo should log ground truth, estimates, error, latency, contact forces, action outcomes, and safety-limit events. The baseline must be fair and documented. A fixed-torque baseline may be included as an illustrative weak baseline, but it must not be presented as representative of all conventional robotics.
 
@@ -60,7 +60,7 @@ The original planning tracker described M1–M3 as complete and M4 as the curren
 |---|---|---|---|
 | M1 | Define the 50 ms physical-intelligence / physics-kernel thesis | COMPLETE — specification | Thesis documented; no performance validated |
 | M2 | Define zero-upfront-cost Chromebook + Google Colab workflow | COMPLETE — plan only | Colab environment not yet run |
-| M3 | Define METIS identity and split-screen demo specification | COMPLETE — specification | No demo video or measured result |
+| M3 | Define Duna Robotics identity and split-screen demo specification | COMPLETE — specification | No demo video or measured result |
 | M4 | Run first reproducible MuJoCo simulation and generate demo artifact | PARTIALLY EXECUTED / IN PROGRESS | Baseline and idealized controlled-force mass-estimation experiment have executed with saved outputs; robustness and broader demo validation remain outstanding |
 | M5 | Add HUD telemetry and edge-case perturbations (e.g. slippery contact, external disturbance) | NOT STARTED | Depends on M4 |
 | M6 | Publish a technically honest demo and begin carefully targeted outreach | NOT STARTED | Depends on reproducible results |
@@ -360,3 +360,13 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Not delivered:** successful UR5e grasp/lift; an orientation correction that converges; a stress condition under which Baseline fails and METIS succeeds; a calibrated force-limited or deformable/fragile-object damage model; validated mass inference; a METIS recovery event on the latest Panda trials; split-screen/HUD demo; real-robot, sim-to-real, or safety-certification evidence.
 - **Next technical gate:** inspect the UR5e Robotiq85 composed controller/gripper frames and actual live opening/extension axes; determine why OSC alignment leaves >2.3 rad residual before changing more quaternions or force gains. Add explicit pre/post axis telemetry and prove fingerpad/cube contacts before running payload/friction perturbations. Separately calibrate a simulator-only fragile-object or limited-gripper-effort stress model before claiming the baseline-break requirement.
 - The benchmark is a narrow simulator experiment. Failed grasps remain in denominators. No physical actuation or unattended hardware operation is authorized or claimed.
+
+
+### 2026-12-17 — DUNA ROBOTICS REBRAND AND PYTHON PACKAGE MIGRATION
+
+- Project identity changes from METIS to **Duna Robotics**; the flagship product name is **Duna Physical Memory Engine** and the Python package is `duna`.
+- This entry is additive. All earlier dated METIS milestones, experiment attributions, run URLs, commit URLs, metrics, failures, and evidence limitations remain preserved verbatim.
+- The package migration is being performed on `rebrand/duna-robotics`; `main` is not modified by this branch.
+- Historical experiment JSON keys and established controller/result labels such as `metis_memory` and `METIS` remain unchanged where they are part of existing result schemas.
+- GitHub repository metadata was observed as `bio-ctrl/duna` on 2026-12-17, before this migration PR was merged. The migration does not rename the GitHub repository; its current canonical identity is recorded as observed.
+- Validation status: PENDING until the complete pytest suite, import checks, Ruff, and CI workflows finish on this branch.

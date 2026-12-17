@@ -1,4 +1,4 @@
-# METIS — Technical Architecture (Proposed)
+# Duna — Technical Architecture (Proposed)
 
 **Status:** Proposed architecture; components are not yet implemented as a complete system.
 
@@ -41,7 +41,7 @@ Camera / robot state / tactile & force signals
 - **System identification:** fit interpretable dynamics/contact parameters where feasible.
 - **Uncertainty:** represent confidence, parameter correlations, and non-identifiability.
 - **Prediction:** predict outcomes for candidate actions and quantify prediction error.
-- **Control interface:** expose estimates and constraints to an external controller; METIS does not initially replace the robot's safety controller.
+- **Control interface:** expose estimates and constraints to an external controller; Duna does not initially replace the robot's safety controller.
 
 ## Interfaces
 

@@ -1,6 +1,6 @@
 import pytest
 
-from metis.contact.friction import (
+from duna.contact.friction import (
     FrictionParameters,
     FrictionRegime,
     StickSlipContact,

@@ -1,6 +1,6 @@
 """Uncertainty utilities for physical parameter estimates."""
 
-from metis.types import PhysicalEstimate
+from duna.types import PhysicalEstimate
 
 
 def is_estimate_usable(

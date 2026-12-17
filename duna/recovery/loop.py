@@ -1,4 +1,4 @@
-"""Simulation-only recovery state machine for METIS.
+"""Simulation-only recovery state machine for Duna.
 
 This module detects anomalies, invalidates stale physical memory, requests a
 bounded simulated probe, and returns a replan recommendation. It deliberately
@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable
 from typing import Mapping
 
-from metis.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
+from duna.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonitor
 
 
 class RecoveryState(str, Enum):

@@ -1,1 +1,0 @@
-"""METIS benchmark modules."""

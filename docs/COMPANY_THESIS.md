@@ -1,4 +1,4 @@
-# METIS — Company Thesis
+# Duna — Company Thesis
 
 ## Mission
 
@@ -6,7 +6,7 @@ Give robots a reusable layer of physical intelligence so they can reason about t
 
 ## What the company is
 
-METIS is intended to be a foundational software company. Its product is a hardware-agnostic physical-intelligence kernel, not a proprietary robot body.
+Duna is intended to be a foundational software company. Its product is a hardware-agnostic physical-intelligence kernel, not a proprietary robot body.
 
 The kernel's proposed loop is:
 
@@ -26,7 +26,7 @@ The kernel's proposed loop is:
 - Impedance and resistance.
 - Object and environment state relevant to manipulation.
 
-Not every property is identifiable in every situation. METIS must explicitly represent uncertainty and abstain or request additional evidence when needed.
+Not every property is identifiable in every situation. Duna must explicitly represent uncertainty and abstain or request additional evidence when needed.
 
 ## Customer and product hypothesis
 
@@ -36,7 +36,7 @@ Potential pricing structures include annual enterprise licensing, deployment lic
 
 ## Differentiation hypothesis
 
-The opportunity is not simply “use AI for robotics.” The research question is whether METIS can combine multimodal observation, active system identification, uncertainty-aware physical prediction, and cross-embodiment adaptation into a reliable, low-latency component that improves measurable outcomes.
+The opportunity is not simply “use AI for robotics.” The research question is whether Duna can combine multimodal observation, active system identification, uncertainty-aware physical prediction, and cross-embodiment adaptation into a reliable, low-latency component that improves measurable outcomes.
 
 Competitors and prior art must be studied before claiming uniqueness. Existing research in tactile sensing, system identification, visual-tactile learning, model-based control, and world models is directly relevant.
 
