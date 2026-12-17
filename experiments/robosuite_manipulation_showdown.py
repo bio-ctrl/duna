@@ -68,6 +68,25 @@ def _contact_force_peaks(env: Any, cube_body_id: int) -> tuple[float, float]:
     return all_peak, cube_peak
 
 
+def _cube_contact_pairs(env: Any, cube_body_id: int) -> list[dict[str, str]]:
+    """Return named MuJoCo contacts involving the manipulated cube body."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    pairs: list[dict[str, str]] = []
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+        body1 = int(model.geom_bodyid[geom1])
+        body2 = int(model.geom_bodyid[geom2])
+        if body1 == cube_body_id or body2 == cube_body_id:
+            pairs.append({
+                "geom1": str(model.geom(geom1).name),
+                "geom2": str(model.geom(geom2).name),
+            })
+    return pairs
+
+
 def _position_action(
     env: Any,
     observation: dict[str, Any],
@@ -128,7 +147,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     peak_cube_contact_force = 0.0
     max_slip = 0.0
     eef_position_after_close: list[float] | None = None
+    eef_quaternion_after_close: list[float] | None = None
     eef_grasp_target_error: float | None = None
+    cube_contact_pairs_after_close: list[dict[str, str]] = []
     recovery_steps = 0
     recovery_latency_s = 0.0
     recovery_probe_calls = 0
@@ -177,9 +198,13 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
         eef_position_after_close = np.asarray(
             observation["robot0_eef_pos"], dtype=float
         ).copy().tolist()
+        eef_quaternion_after_close = np.asarray(
+            observation["robot0_eef_quat"], dtype=float
+        ).copy().tolist()
         eef_grasp_target_error = float(np.linalg.norm(
             np.asarray(observation["robot0_eef_pos"], dtype=float) - grasp_target
         ))
+        cube_contact_pairs_after_close = _cube_contact_pairs(env, int(env.cube_body_id))
         grasp_acquired = bool(
             env._check_grasp(gripper=env.robots[0].gripper, object_geoms=env.cube)
         )
@@ -362,7 +387,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             "peak_contact_force_n": float(peak_contact_force),
             "peak_cube_contact_force_n": float(peak_cube_contact_force),
             "eef_position_after_close_m": eef_position_after_close,
+            "eef_quaternion_after_close": eef_quaternion_after_close,
             "eef_grasp_target_error_m": eef_grasp_target_error,
+            "cube_contact_pairs_after_close": cube_contact_pairs_after_close,
             "controller_input_ref_frame": "world",
             "total_simulation_steps": total_steps,
             "task_success": task_success,
