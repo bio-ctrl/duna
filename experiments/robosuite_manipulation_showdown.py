@@ -536,10 +536,9 @@ def run_trial(
     try:
         observation = env.reset()
 
-        # robosuite Lift's stock cube mass is seed-dependent and is not the
-        # 0.05 kg nominal mass required by this controlled 4x perturbation.
-        # Normalize mass and inertia identically in both matched controllers
-        # before the grasp, preserving the cube geometry and inertial ratios.
+        # robosuite Lift's stock cube mass is seed-dependent. Normalize mass
+        # and inertia identically in both matched controllers before grasping,
+        # preserving cube geometry and inertial ratios for the 3x challenge.
         cube_body_id = int(env.cube_body_id)
         cube_mass_model_default_kg = float(
             env.sim.model.body_mass[cube_body_id]
@@ -661,9 +660,9 @@ def run_trial(
 
         if grasp_acquired:
             # Capture the pre-intervention contact-utilization estimate and
-            # nominal payload, then perform a common 40 mm lift before any
-            # perturbation. The force cap and dynamics changes occur at the
-            # same mid-lift checkpoint in both matched environments.
+            # nominal payload. The challenge is applied at a zero-height
+            # checkpoint while the cube remains table-supported; no lift is
+            # commanded before the mass/friction change.
             lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
             body_id = int(env.cube_body_id)
             friction_proxy_before = _gripper_cube_friction_proxy(env, body_id)
@@ -803,13 +802,13 @@ def run_trial(
 
             if not perturbation_checkpoint_reached:
                 failure_reason = (
-                    "40 mm mid-lift perturbation checkpoint was not reached; "
+                    "table-supported pre-lift intervention checkpoint was not reached; "
                     "the perturbation was not applied"
                 )
             elif not mass_target_matches:
                 failure_reason = (
                     "Panda Lift cube did not start at the mass required for "
-                    "the specified 4x jump to 0.20 kg; the perturbation was not applied"
+                    "the specified 3x jump to 0.15 kg; the perturbation was not applied"
                 )
             else:
                 env.sim.model.body_mass[body_id] = EXPECTED_PERTURBED_MASS_KG
@@ -1616,6 +1615,7 @@ def run_calibration_and_evaluation(
                     support is not None and demand is not None and slip is not None
                     and float(demand) > float(support)
                     and float(slip) >= 0.003
+                    and not bool(row.get("task_success"))
                 ):
                     return True
             return False
@@ -1662,6 +1662,12 @@ def run_calibration_and_evaluation(
         if candidate_viable:
             selected_friction = float(candidate_mu)
             selected_calibration_rows = candidate_rows
+            break
+        # Lower friction is an allowed calibration adjustment only when the
+        # blind baseline failed to cross the measured boundary. If Baseline
+        # already breaks but Duna fails its safety/success gate, do not tune
+        # friction to rescue Duna; preserve the negative result.
+        if all(baseline_breaks) and not all(duna_safe_successes):
             break
 
     evaluation = None
