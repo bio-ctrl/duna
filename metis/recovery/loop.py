@@ -43,6 +43,7 @@ class ProbeRequest:
     effort_fraction: float
     duration_s: float
     attempts_allowed: int
+    attempt_number: int = 1
     source: str = "simulation"
 
 
@@ -164,6 +165,7 @@ class SimulationRecoveryLoop:
             effort_fraction=self.probe_effort_fraction,
             duration_s=self.probe_duration_s,
             attempts_allowed=self.max_probe_attempts,
+            attempt_number=1,
         )
         self.state = RecoveryState.PROBE_REQUESTED
         return RecoveryDecision(
@@ -210,9 +212,28 @@ class SimulationRecoveryLoop:
                 memory_status=MemoryStatus.STALE,
             )
 
-        relative_uncertainty = measurement.standard_deviation / max(
-            abs(measurement.value), 1e-12
+        previous = self.memory.latest(
+            self._pending.object_id, self._pending.parameter
         )
+        if previous is not None and previous.status is MemoryStatus.INSUFFICIENT_EVIDENCE:
+            previous_var = max(previous.standard_deviation**2, 1e-24)
+            measurement_var = max(measurement.standard_deviation**2, 1e-24)
+            previous_weight = 1.0 / previous_var
+            measurement_weight = 1.0 / measurement_var
+            estimate = (
+                previous_weight * previous.value
+                + measurement_weight * measurement.value
+            ) / (previous_weight + measurement_weight)
+            estimate_std = math.sqrt(1.0 / (previous_weight + measurement_weight))
+            evidence_ids = list(previous.evidence_episode_ids) + [
+                measurement.evidence_episode_id
+            ]
+        else:
+            estimate = float(measurement.value)
+            estimate_std = float(measurement.standard_deviation)
+            evidence_ids = [measurement.evidence_episode_id]
+
+        relative_uncertainty = estimate_std / max(abs(estimate), 1e-12)
         status = (
             MemoryStatus.CURRENT
             if relative_uncertainty <= self.target_relative_uncertainty
@@ -221,17 +242,17 @@ class SimulationRecoveryLoop:
         self.memory.add_estimate(
             object_id=self._pending.object_id,
             parameter=self._pending.parameter,
-            value=measurement.value,
+            value=estimate,
             unit=measurement.unit,
-            standard_deviation=measurement.standard_deviation,
+            standard_deviation=estimate_std,
             conditions=dict(measurement.conditions),
-            evidence_episode_ids=[measurement.evidence_episode_id],
+            evidence_episode_ids=evidence_ids,
             status=status,
         )
         self.memory.save()
-        self._pending = None
 
         if status is MemoryStatus.CURRENT:
+            self._pending = None
             self.state = RecoveryState.READY_FOR_REPLAN
             return RecoveryDecision(
                 state=self.state,
@@ -244,12 +265,37 @@ class SimulationRecoveryLoop:
                 actuation_authorized=False,
             )
 
+        if self._attempts < self.max_probe_attempts:
+            self.state = RecoveryState.PROBE_REQUESTED
+            self._pending = ProbeRequest(
+                object_id=self._pending.object_id,
+                parameter=self._pending.parameter,
+                reason=(
+                    f"probe uncertainty {relative_uncertainty:.4f} exceeds "
+                    f"target {self.target_relative_uncertainty:.4f}; "
+                    "requesting another bounded simulation probe"
+                ),
+                effort_fraction=self.probe_effort_fraction,
+                duration_s=self.probe_duration_s,
+                attempts_allowed=self.max_probe_attempts,
+                attempt_number=self._attempts + 1,
+            )
+            return RecoveryDecision(
+                state=self.state,
+                reason=self._pending.reason,
+                memory_status=MemoryStatus.INSUFFICIENT_EVIDENCE,
+                probe_request=self._pending,
+                actuation_authorized=False,
+            )
+
+        self._pending = None
         self.state = RecoveryState.INSUFFICIENT_EVIDENCE
         return RecoveryDecision(
             state=self.state,
             reason=(
                 f"relative uncertainty {relative_uncertainty:.4f} exceeds "
-                f"target {self.target_relative_uncertainty:.4f}; retain hold state"
+                f"target {self.target_relative_uncertainty:.4f} after "
+                f"{self._attempts} probe attempts; retain hold state"
             ),
             memory_status=status,
             actuation_authorized=False,
