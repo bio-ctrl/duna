@@ -1,13 +1,14 @@
 """Paired, simulation-only robosuite Lift comparison for METIS.
 
-The experiment runs the same seeded Lift initial condition for a fixed-step
-baseline and a SimulationRecoveryLoop-enabled METIS policy. A payload-mass
-perturbation is applied only after a grasp is confirmed. The METIS recovery
-probe is deliberately labelled oracle-backed: it reads the perturbed MuJoCo
-body mass with a declared uncertainty model. This isolates recovery-loop and
-downstream policy orchestration; it is NOT a sensor-based mass estimator.
+The experiment gives Baseline and METIS the same seeded initial conditions.
+After a simulator-confirmed grasp, both receive a 4x payload-mass change and
+a low-friction cube-surface intervention. METIS monitors object-to-EEF slip
+and finger-pad contact-wrench ratios, then uses a bounded simulated contact
+probe to update a friction proxy before adapting its lift trajectory.
 
-No physical robot driver or hardware actuation path exists in this experiment.
+The force-ratio estimate is a simulation contact residual, not a calibrated
+material coefficient or a physical force/torque sensor measurement. No
+physical robot driver or hardware actuation path exists in this experiment.
 """
 from __future__ import annotations
 
@@ -18,11 +19,14 @@ from typing import Any
 
 import numpy as np
 
+from metis.adapters.robosuite import gripper_grasp_site_offset
 from metis.memory import MemoryStatus, PhysicalMemoryStore
 from metis.benchmarks.manipulation_showdown import (
     relative_slip_distance,
     summarize_trials,
     validate_matched_initial_conditions,
+    eef_target_for_gripper_site,
+    gripper_friction_proxy,
 )
 from metis.recovery.loop import (
     ProbeMeasurement,
@@ -36,7 +40,9 @@ METHODS = ("Baseline", "METIS")
 DEFAULT_SEEDS = (11, 23, 37)
 MASS_MULTIPLIER = 4.0
 PROBE_EFFORT_FRACTION = 0.05
-PROBE_DURATION_S = 0.5
+PROBE_DURATION_S = 0.10
+FRICTION_AFTER = 0.08
+SLIP_TRIGGER_M = 0.003
 BASELINE_LIFT_ACTION_FRACTION = 1.0
 MIN_METIS_LIFT_ACTION_FRACTION = 0.25
 GRIPPER_OPEN_COMMAND = -1.0
@@ -87,6 +93,59 @@ def _cube_contact_pairs(env: Any, cube_body_id: int) -> list[dict[str, str]]:
     return pairs
 
 
+
+
+def _set_cube_surface_friction(env: Any, sliding_friction: float) -> float:
+    """Apply a controlled friction intervention to all cube contact geoms."""
+    model = env.sim.model._model
+    cube_geom_names = set(str(name) for name in env.cube.contact_geoms)
+    geom_ids = [
+        index for index in range(int(model.ngeom))
+        if str(model.geom(index).name) in cube_geom_names
+    ]
+    if not geom_ids:
+        geom_ids = [
+            index for index in range(int(model.ngeom))
+            if "cube" in str(model.geom(index).name).lower()
+        ]
+    if not geom_ids:
+        raise RuntimeError("could not resolve cube contact geometry for friction intervention")
+    original = np.asarray(model.geom_friction[geom_ids, 0], dtype=float).copy()
+    model.geom_friction[geom_ids, 0] = float(sliding_friction)
+    env.sim.forward()
+    return float(np.mean(original))
+
+
+def _gripper_cube_friction_proxy(env: Any, cube_body_id: int) -> float | None:
+    """Estimate tangential/normal load ratio from finger-pad/cube contacts."""
+    import mujoco
+
+    model = env.sim.model._model
+    data = env.sim.data._data
+    normal_total = 0.0
+    tangential_total = 0.0
+    wrench = np.zeros(6, dtype=float)
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom1 = int(contact.geom1)
+        geom2 = int(contact.geom2)
+        body1 = int(model.geom_bodyid[geom1])
+        body2 = int(model.geom_bodyid[geom2])
+        if body1 != cube_body_id and body2 != cube_body_id:
+            continue
+        other_geom_id = geom2 if body1 == cube_body_id else geom1
+        other_name = str(model.geom(other_geom_id).name).lower()
+        if "finger" not in other_name or "pad" not in other_name:
+            continue
+        wrench.fill(0.0)
+        mujoco.mj_contactForce(model, data, contact_index, wrench)
+        normal_total += abs(float(wrench[0]))
+        tangential_total += float(np.linalg.norm(wrench[1:3]))
+    if normal_total <= 1e-6:
+        return None
+    return gripper_friction_proxy(normal_total, tangential_total)
+
+
 def _position_action(
     env: Any,
     observation: dict[str, Any],
@@ -103,7 +162,9 @@ def _position_action(
             "inspect the installed robosuite controller configuration"
         )
     eef = np.asarray(observation["robot0_eef_pos"], dtype=float)
-    delta = np.asarray(target_position, dtype=float) - eef
+    _, live_gripper_offset = gripper_grasp_site_offset(env, eef)
+    eef_target = eef_target_for_gripper_site(target_position, live_gripper_offset)
+    delta = eef_target - eef
     # robosuite's default fixed OSC_POSE maps normalized position inputs to
     # approximately +/- 0.05 m per policy step.
     action[:3] = np.clip(delta / 0.05, -max_action_fraction, max_action_fraction)
@@ -147,6 +208,8 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     peak_cube_contact_force = 0.0
     max_slip = 0.0
     eef_position_after_close: list[float] | None = None
+    gripper_site_name: str | None = None
+    gripper_site_offset_at_reset: list[float] | None = None
     eef_quaternion_after_close: list[float] | None = None
     eef_grasp_target_error: float | None = None
     cube_contact_pairs_after_close: list[dict[str, str]] = []
@@ -157,7 +220,11 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     memory_status_after = "NOT_USED"
     mass_before: float | None = None
     mass_after: float | None = None
-    mass_estimate_after: float | None = None
+    friction_before: float | None = None
+    friction_after: float | None = None
+    friction_perturbation_applied = False
+    friction_proxy_at_event: float | None = None
+    friction_estimate_after: float | None = None
     perturbation_applied = False
     grasp_acquired = False
     lift_completed = False
@@ -176,7 +243,13 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
         observation = env.reset()
         initial_cube = np.asarray(observation["cube_pos"], dtype=float).copy()
         initial_eef = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
+        gripper_site_name, initial_gripper_offset = gripper_grasp_site_offset(
+            env, initial_eef
+        )
+        gripper_site_offset_at_reset = initial_gripper_offset.copy().tolist()
 
+        # All Cartesian targets below refer to the physical gripper grip_site.
+        # The adapter converts those targets into the arm EEF frame each step.
         # A closed-loop Cartesian approach and descend, with the gripper open.
         approach = initial_cube + np.array([0.0, 0.0, 0.14])
         grasp_target = initial_cube + np.array([0.0, 0.0, 0.015])
@@ -228,24 +301,65 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             env.sim.forward()
             perturbation_applied = True
 
+            friction_before = _set_cube_surface_friction(env, FRICTION_AFTER)
+            friction_after = FRICTION_AFTER
+            friction_perturbation_applied = True
+
+            # Both methods receive the same low-speed diagnostic lift. A
+            # physical slip residual is measured before their policies diverge.
+            def update_slip() -> None:
+                nonlocal max_slip
+                object_now = np.asarray(observation["cube_pos"], dtype=float)
+                eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                max_slip = max(
+                    max_slip,
+                    relative_slip_distance(grasp_relative, object_now, eef_now),
+                )
+
+            _, current_offset = gripper_grasp_site_offset(
+                env, observation["robot0_eef_pos"]
+            )
+            diagnostic_site_start = (
+                np.asarray(observation["robot0_eef_pos"], dtype=float) + current_offset
+            )
+            diagnostic_lift_target = diagnostic_site_start + np.array([0.0, 0.0, 0.02])
+            for _ in range(12):
+                eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                _, live_offset = gripper_grasp_site_offset(env, eef_now)
+                current_site = eef_now + live_offset
+                if float(np.linalg.norm(diagnostic_lift_target - current_site)) <= 0.002:
+                    break
+                step(_position_action(
+                    env, observation, diagnostic_lift_target,
+                    gripper_command=GRIPPER_CLOSE_COMMAND,
+                    max_action_fraction=0.35,
+                ))
+                update_slip()
+
+            friction_proxy_at_event = _gripper_cube_friction_proxy(env, body_id)
+
             if method == "METIS":
                 memory_path = Path(".metis_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
                 memory.add_estimate(
                     object_id=object_id,
-                    parameter="mass",
-                    value=mass_before,
-                    unit="kg",
-                    standard_deviation=max(mass_before * 0.02, 1e-6),
-                    conditions={"robot": robot, "simulator": "robosuite"},
+                    parameter="effective_gripper_friction",
+                    value=max(float(friction_before), 1e-6),
+                    unit="dimensionless",
+                    standard_deviation=max(float(friction_before) * 0.05, 0.01),
+                    conditions={
+                        "robot": robot,
+                        "simulator": "robosuite",
+                        "prior_source": "pre-intervention MuJoCo cube geom",
+                    },
                     evidence_episode_ids=[f"seed-{seed}-pre-perturbation"],
                     status=MemoryStatus.CURRENT,
                 )
                 memory.save()
                 loop = SimulationRecoveryLoop(
                     memory,
-                    target_relative_uncertainty=0.05,
+                    target_relative_uncertainty=0.35,
                     simulated_probe_effort_fraction=PROBE_EFFORT_FRACTION,
                     simulated_probe_duration_s=PROBE_DURATION_S,
                     max_probe_attempts=1,
@@ -253,76 +367,106 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                 )
                 event = RecoveryEvent(
                     object_id=object_id,
-                    parameter="mass",
-                    predicted_value=mass_before,
-                    observed_value=mass_after,
-                    predicted_std=max(mass_before * 0.02, 1e-6),
-                    observation_std=max(mass_after * 0.02, 1e-6),
+                    parameter="effective_gripper_friction",
+                    predicted_value=max(float(friction_before), 1e-6),
+                    observed_value=(
+                        float(friction_proxy_at_event)
+                        if friction_proxy_at_event is not None
+                        else max(float(friction_before), 1e-6)
+                    ),
+                    predicted_std=max(float(friction_before) * 0.05, 0.01),
+                    observation_std=(
+                        max(abs(float(friction_proxy_at_event)) * 0.15, 0.01)
+                        if friction_proxy_at_event is not None else 0.05
+                    ),
+                    slip_detected=max_slip >= SLIP_TRIGGER_M,
                     source="simulation",
                 )
 
-                def oracle_backed_probe(request: Any) -> ProbeMeasurement:
-                    nonlocal observation, total_steps, peak_contact_force
+                def contact_residual_probe(request: Any) -> ProbeMeasurement:
                     nonlocal recovery_steps, recovery_probe_calls
                     recovery_probe_calls += 1
-                    hold_steps = max(1, int(round(request.duration_s * 20)))
-                    # The bounded re-probe advances the simulator while
-                    # holding the already-grasped object; it does not command
-                    # any hardware or create a real-world safety parameter.
-                    for _ in range(hold_steps):
-                        hold = np.zeros(int(env.action_dim), dtype=float)
-                        hold[-1] = GRIPPER_CLOSE_COMMAND
-                        step(hold)
+                    samples: list[float] = []
+                    probe_steps = max(1, int(round(request.duration_s * 20)))
+                    for probe_index in range(probe_steps):
+                        eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                        _, live_offset = gripper_grasp_site_offset(env, eef_now)
+                        current_site = eef_now + live_offset
+                        probe_target = current_site + np.array(
+                            [0.0, 0.0, 0.0015 * (probe_index + 1)]
+                        )
+                        step(_position_action(
+                            env, observation, probe_target,
+                            gripper_command=GRIPPER_CLOSE_COMMAND,
+                            max_action_fraction=PROBE_EFFORT_FRACTION,
+                        ))
                         recovery_steps += 1
-                    measured_mass = float(env.sim.model.body_mass[body_id])
+                        update_slip()
+                        residual = _gripper_cube_friction_proxy(env, body_id)
+                        if residual is not None and np.isfinite(residual):
+                            samples.append(float(residual))
+                    if samples:
+                        estimate = float(np.median(samples))
+                        estimate_std = max(float(np.std(samples)), 0.01)
+                    else:
+                        # No continuing finger-pad contact is insufficient
+                        # evidence; do not substitute MuJoCo model ground truth.
+                        estimate = 0.0
+                        estimate_std = 1.0
                     return ProbeMeasurement(
-                        value=measured_mass,
-                        standard_deviation=max(measured_mass * 0.01, 1e-6),
-                        unit="kg",
-                        evidence_episode_id=f"oracle-probe-{robot}-{seed}",
+                        value=estimate,
+                        standard_deviation=estimate_std,
+                        unit="dimensionless",
+                        evidence_episode_id=f"contact-residual-probe-{robot}-{seed}",
                         conditions={
                             "robot": robot,
-                            "probe": "bounded simulator hold",
-                            "measurement_source": "MuJoCo model oracle",
+                            "probe": "bounded 1.5 mm simulated lift increments",
+                            "measurement_source": "finger-pad/cube MuJoCo contact-wrench ratio",
+                            "sample_count": len(samples),
                         },
                         safety_envelope_clear=True,
                         source="simulation",
                     )
 
-                recovery_decision = loop.recover(event, oracle_backed_probe)
+                recovery_decision = loop.recover(event, contact_residual_probe)
                 recovery_state = recovery_decision.state.value
-                memory_record = memory.latest(object_id, "mass")
+                memory_record = memory.latest(object_id, "effective_gripper_friction")
                 memory_status_after = memory_record.status.value if memory_record else "MISSING"
-                mass_estimate_after = memory_record.value if memory_record else None
+                friction_estimate_after = memory_record.value if memory_record else None
                 recovery_latency_s = recovery_steps / 20.0
-                if recovery_decision.state is not RecoveryState.READY_FOR_REPLAN:
+                if recovery_decision.state is RecoveryState.READY_FOR_REPLAN:
+                    if friction_estimate_after is None or friction_before is None:
+                        failure_reason = "METIS recovery did not provide an updated contact-friction estimate"
+                    else:
+                        ratio = max(friction_estimate_after, 1e-6) / max(friction_before, 1e-6)
+                        lift_action_fraction = float(np.clip(
+                            np.sqrt(ratio),
+                            MIN_METIS_LIFT_ACTION_FRACTION,
+                            BASELINE_LIFT_ACTION_FRACTION,
+                        ))
+                elif recovery_decision.state is RecoveryState.READY:
+                    memory_status_after = MemoryStatus.CURRENT.value
+                    friction_estimate_after = float(friction_before)
+                else:
                     failure_reason = (
-                        "METIS recovery did not establish CURRENT memory: "
+                        "METIS contact-residual recovery did not establish CURRENT memory: "
                         + recovery_decision.reason
                     )
 
-            # Downstream policy response: baseline keeps its fixed, fast
-            # normalized delta; METIS uses a slower trajectory after its
-            # recovery loop returns READY_FOR_REPLAN.
-            lift_action_fraction = BASELINE_LIFT_ACTION_FRACTION
-            if method == "METIS" and recovery_state == RecoveryState.READY_FOR_REPLAN.value:
-                if mass_before is None or mass_estimate_after is None or mass_estimate_after <= 0:
-                    failure_reason = "METIS recovery did not provide a valid updated mass estimate"
-                else:
-                    mass_ratio = mass_estimate_after / mass_before
-                    lift_action_fraction = float(np.clip(
-                        BASELINE_LIFT_ACTION_FRACTION / mass_ratio,
-                        MIN_METIS_LIFT_ACTION_FRACTION,
-                        BASELINE_LIFT_ACTION_FRACTION,
-                    ))
-
-            if method == "Baseline" or recovery_state == RecoveryState.READY_FOR_REPLAN.value:
-                lift_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
-                lift_target = lift_start + np.array([0.0, 0.0, LIFT_HEIGHT_M])
+            if method == "Baseline" or recovery_state in {
+                RecoveryState.READY.value,
+                RecoveryState.READY_FOR_REPLAN.value,
+            }:
+                eef_start = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
+                _, live_offset = gripper_grasp_site_offset(env, eef_start)
+                lift_start = eef_start + live_offset
+                lift_target = lift_start + np.array([0.0, 0.0, LIFT_HEIGHT_M - 0.02])
                 action_fraction = lift_action_fraction
                 for _ in range(100):
                     eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                    if float(np.linalg.norm(lift_target - eef_now)) <= 0.008:
+                    _, live_offset = gripper_grasp_site_offset(env, eef_now)
+                    current_site = eef_now + live_offset
+                    if float(np.linalg.norm(lift_target - current_site)) <= 0.008:
                         break
                     step(_position_action(
                         env,
@@ -331,26 +475,18 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
                         gripper_command=GRIPPER_CLOSE_COMMAND,
                         max_action_fraction=action_fraction,
                     ))
-                    object_now = np.asarray(observation["cube_pos"], dtype=float)
-                    eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                    max_slip = max(
-                        max_slip,
-                        relative_slip_distance(grasp_relative, object_now, eef_now),
-                    )
+                    update_slip()
                 # Hold the terminal pose long enough to distinguish a stable
                 # lift from a transient crossing of the task's height threshold.
-                hold_pose = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
+                eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
+                _, live_offset = gripper_grasp_site_offset(env, eef_now)
+                hold_pose = eef_now + live_offset
                 for _ in range(10):
                     step(_position_action(
                         env, observation, hold_pose,
                         gripper_command=GRIPPER_CLOSE_COMMAND, max_action_fraction=0.25
                     ))
-                    object_now = np.asarray(observation["cube_pos"], dtype=float)
-                    eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
-                    max_slip = max(
-                        max_slip,
-                        relative_slip_distance(grasp_relative, object_now, eef_now),
-                    )
+                    update_slip()
                 lift_completed = bool(env._check_success())
             else:
                 failure_reason = failure_reason or "controller held after fail-closed recovery outcome"
@@ -370,11 +506,18 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             "mass_multiplier": MASS_MULTIPLIER if perturbation_applied else None,
             "mass_before_kg": mass_before,
             "mass_after_kg": mass_after,
-            "mass_estimate_after_kg": mass_estimate_after,
+            "mass_estimate_after_kg": None,
+            "friction_before": friction_before,
+            "friction_after": friction_after,
+            "friction_perturbation_applied": friction_perturbation_applied,
+            "contact_friction_proxy_at_event": friction_proxy_at_event,
+            "contact_friction_proxy_estimate_after": friction_estimate_after,
             "probe_measurement_source": (
-                "MuJoCo model oracle with 1% declared standard deviation"
-                if method == "METIS" and perturbation_applied else "NOT_USED"
+                "MuJoCo finger-pad/cube contact-wrench ratio proxy"
+                if method == "METIS" and recovery_probe_calls else "NOT_USED"
             ),
+            "gripper_grip_site_name": gripper_site_name,
+            "eef_to_gripper_site_offset_at_reset_m": gripper_site_offset_at_reset,
             "lift_action_fraction": lift_action_fraction if perturbation_applied else None,
             "recovery_state": recovery_state,
             "memory_status_after": memory_status_after,
@@ -426,17 +569,20 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             "robosuite_environment": "Lift",
             "robots": list(ROBOTS),
             "methods": {
-                "Baseline": "closed-loop Cartesian grasp; fixed fast lift trajectory; no anomaly recovery",
+                "Baseline": "same gripper-site closed-loop grasp and diagnostic lift; fixed fast lift with no recovery",
                 "METIS": (
-                    "same grasp; SimulationRecoveryLoop on scripted payload change; "
-                    "bounded 0.5 s hold probe; downstream lift delta scales inversely "
-                    "with updated mass ratio after CURRENT memory"
+                    "same initial approach and diagnostic lift; contact-residual/slip-triggered "
+                    "SimulationRecoveryLoop; bounded 0.10 s contact-wrench probe; "
+                    "downstream lift scaling uses the updated friction proxy"
                 ),
             },
             "trials_per_robot_method": len(seeds),
             "seeds": seeds,
             "control_frequency_hz": 20,
             "mass_multiplier": MASS_MULTIPLIER,
+            "cube_sliding_friction_after_shift": FRICTION_AFTER,
+            "friction_probe_duration_s": PROBE_DURATION_S,
+            "slip_trigger_threshold_m": SLIP_TRIGGER_M,
             "lift_height_m": LIFT_HEIGHT_M,
             "baseline_lift_action_fraction": BASELINE_LIFT_ACTION_FRACTION,
             "metis_min_lift_action_fraction": MIN_METIS_LIFT_ACTION_FRACTION,
@@ -464,18 +610,22 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
                 "not wall-clock latency"
             ),
             "initial_condition_matching": "separate fresh environments, same robot and explicit seed; positions compared at atol=1e-8 m",
+            "shared_pre_policy_diagnostic": "both methods perform the same 20 mm low-speed lift after the matched payload/friction intervention",
+            "gripper_target_frame": "live robosuite gripper grip_site; arm EEF target is offset by the current grip_site-to-EEF transform",
         },
         "trials": rows,
         "aggregates": summarize_trials(rows),
         "interpretation_limits": [
             "This is a robosuite / MuJoCo simulation experiment only; no physical arm is connected.",
             "The mass change is an explicit MuJoCo model intervention applied only after the simulator grasp predicate succeeds.",
-            "The METIS re-probe reads the MuJoCo body-mass model value with an assumed 1% standard deviation. It is an oracle-backed software orchestration test, not sensor-based mass inference.",
-            "METIS's downstream action scaling is a slower simulated Cartesian trajectory; it is not a verified safety controller or physical grasp-force adaptation.",
+            "The payload and cube sliding-friction changes are explicit MuJoCo model interventions applied only after the simulator grasp predicate succeeds.",
+            "The METIS re-probe estimates a tangential/normal finger-pad contact-wrench ratio from simulated action/contact residuals. This is a friction-utilization proxy during contact, not a calibrated material coefficient or physical force/torque sensor measurement.",
+            "METIS's downstream action scaling is a slower simulated Cartesian trajectory based on the contact proxy; it is not a verified safety controller or physical grasp-force adaptation.",
             "Contact forces are MuJoCo contact-pair forces, not calibrated physical force/torque sensor measurements.",
             "Slip is estimated from object-to-end-effector relative-pose drift; it is not tactile slip classification.",
             "A task success is the robosuite Lift task height predicate after a 10-step terminal hold; no reward-only success inference is used.",
             "All failed grasps and failed lifts remain in the denominator and are included in per-trial output.",
+            "This run uses the combined payload plus low-friction perturbation requested as an alternative to a fragile-object damage regime; deformable-object crushing and calibrated gripper-force limits are not modeled.",
             "No sim-to-real transfer, safety certification, or unattended hardware operation is claimed.",
         ],
     }
