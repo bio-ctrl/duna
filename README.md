@@ -4,7 +4,7 @@
 
 METIS is developing a hardware-agnostic software kernel intended to help robots infer hidden physical properties, predict action consequences, and adapt their behaviour using visual observations and controlled physical interaction.
 
-> **Research-stage project.** This repository contains an initial specification and prototype scaffold. It does not yet demonstrate a validated physics-inference kernel, 50 ms inference, cross-robot generalization, or commercial readiness.
+> **Research-stage project.** METIS now contains a tested versioned physical-memory prototype, repeated-session MuJoCo benchmarks, and an optional robosuite Panda Lift simulation adapter. It has not demonstrated physical hardware performance, camera/tactile inference, sim-to-real transfer, 50 ms end-to-end latency, cross-platform physical transfer, customer adoption, or commercial readiness.
 
 ## Start here
 
@@ -14,7 +14,8 @@ METIS is developing a hardware-agnostic software kernel intended to help robots 
 4. Read [Open-source acceleration plan](docs/OPEN_SOURCE_ACCELERATION_PLAN.md) for the selected robotics stack and license gates.
 5. Read [Physical Memory Engine specification](docs/PHYSICAL_MEMORY_ENGINE.md).
 6. Read [Research hypotheses](docs/RESEARCH_HYPOTHESES.md).
-7. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb).
+7. Read the [latest v0.3 benchmark report](experiments/REPEATED_SESSION_V0_3_REPORT.md) and [raw results](experiments/REPEATED_SESSION_V0_3_RESULTS.json).
+8. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb).
 
 ## First experiment
 
@@ -28,10 +29,10 @@ The first notebook is designed to establish a reproducible simulation and baseli
 - `docs/` — company thesis, architecture, competitive review plan, hypotheses, protocol, and business model.
 - `metis/` — Python package for physical inference, versioned physical memory, residual change monitoring, benchmark runners, and optional robotics adapters.
 - `simulation/` — MuJoCo model and scenario definitions.
-- `experiments/` — experiment protocol and result-record template.
+- `experiments/` — repeatable benchmark runners, versioned result files, robosuite smoke test, and experiment protocols.
 - `notebooks/` — Google Colab entry point.
 - `tests/` — automated tests, including persistence, benchmark, and robosuite adapter tests.
-- `.github/workflows/` — basic test workflow.
+- `.github/workflows/` — tests, repeated-session benchmarks at two noise levels, artifact upload, and a robosuite Panda Lift simulation smoke job.
 
 ## Development
 
