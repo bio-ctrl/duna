@@ -171,11 +171,19 @@ def gripper_fingerpad_alignment_delta(
         )
     ]
     left = next(
-        (item for item in candidates if "left" in item[1].lower() or "finger1" in item[1].lower()),
+        (
+            item for item in candidates
+            if "left_fingerpad" in item[1].lower()
+            or "finger1_pad" in item[1].lower()
+        ),
         None,
     )
     right = next(
-        (item for item in candidates if "right" in item[1].lower() or "finger2" in item[1].lower()),
+        (
+            item for item in candidates
+            if "right_fingerpad" in item[1].lower()
+            or "finger2_pad" in item[1].lower()
+        ),
         None,
     )
     if left is None or right is None:
