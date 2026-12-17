@@ -11,8 +11,10 @@ METIS is developing a hardware-agnostic software kernel intended to help robots 
 1. Read [STATUS.md](STATUS.md) — authoritative project state, roadmap, dates, and execution ledger.
 2. Read [Company thesis](docs/COMPANY_THESIS.md).
 3. Read [Technical architecture](docs/TECHNICAL_ARCHITECTURE.md).
-4. Read [Research hypotheses](docs/RESEARCH_HYPOTHESES.md).
-5. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb).
+4. Read [Open-source acceleration plan](docs/OPEN_SOURCE_ACCELERATION_PLAN.md) for the selected robotics stack and license gates.
+5. Read [Physical Memory Engine specification](docs/PHYSICAL_MEMORY_ENGINE.md).
+6. Read [Research hypotheses](docs/RESEARCH_HYPOTHESES.md).
+7. Open [the first Google Colab notebook](notebooks/metis_first_demo.ipynb).
 
 ## First experiment
 
