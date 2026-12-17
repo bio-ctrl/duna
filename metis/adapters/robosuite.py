@@ -131,6 +131,115 @@ def gripper_fingerpad_center_offset(
     return names, midpoint - eef
 
 
+def gripper_fingerpad_alignment_delta(
+    env: Any,
+    eef_position: Any,
+    *,
+    desired_opening_axis: Any = (0.0, 1.0, 0.0),
+    desired_extension_axis: Any = (0.0, 0.0, -1.0),
+) -> np.ndarray:
+    """Compute a world-frame axis-angle correction from live finger-pad geometry.
+
+    The opening axis is the line joining the left/right (or finger1/finger2)
+    pad collision centers. The extension axis runs from the arm EEF reference
+    toward the pad-pair midpoint. A proper orthonormal frame is constructed
+    from those measured directions and aligned to the requested world frame.
+    The returned vector is a world-frame rotation increment for OSC_POSE.
+    """
+    eef = np.asarray(eef_position, dtype=float)
+    opening_target = np.asarray(desired_opening_axis, dtype=float)
+    extension_target = np.asarray(desired_extension_axis, dtype=float)
+    if (
+        eef.shape != (3,)
+        or opening_target.shape != (3,)
+        or extension_target.shape != (3,)
+        or not np.all(np.isfinite(eef))
+        or not np.all(np.isfinite(opening_target))
+        or not np.all(np.isfinite(extension_target))
+    ):
+        raise ValueError("EEF and desired axes must be finite three-dimensional vectors")
+
+    model = env.sim.model._model
+    data = env.sim.data._data
+    candidates = [
+        (index, str(model.geom(index).name))
+        for index in range(int(model.ngeom))
+        if (
+            "finger" in str(model.geom(index).name).lower()
+            and "pad" in str(model.geom(index).name).lower()
+            and "collision" in str(model.geom(index).name).lower()
+        )
+    ]
+    left = next(
+        (item for item in candidates if "left" in item[1].lower() or "finger1" in item[1].lower()),
+        None,
+    )
+    right = next(
+        (item for item in candidates if "right" in item[1].lower() or "finger2" in item[1].lower()),
+        None,
+    )
+    if left is None or right is None:
+        raise RuntimeError("could not identify both left and right finger-pad collision geoms")
+
+    left_position = np.asarray(data.geom_xpos[left[0]], dtype=float)
+    right_position = np.asarray(data.geom_xpos[right[0]], dtype=float)
+    midpoint = 0.5 * (left_position + right_position)
+    opening = right_position - left_position
+    extension = midpoint - eef
+
+    opening_norm = float(np.linalg.norm(opening))
+    extension_norm = float(np.linalg.norm(extension))
+    if opening_norm <= 1e-8 or extension_norm <= 1e-8:
+        raise RuntimeError("finger-pad geometry does not define a stable orientation frame")
+    opening = opening / opening_norm
+    extension = extension - float(np.dot(extension, opening)) * opening
+    extension_norm = float(np.linalg.norm(extension))
+    if extension_norm <= 1e-8:
+        raise RuntimeError("finger-pad opening and extension axes are degenerate")
+    extension = extension / extension_norm
+
+    opening_target_norm = float(np.linalg.norm(opening_target))
+    extension_target_norm = float(np.linalg.norm(extension_target))
+    if opening_target_norm <= 1e-8 or extension_target_norm <= 1e-8:
+        raise ValueError("desired axes must be nonzero")
+    opening_target = opening_target / opening_target_norm
+    extension_target = extension_target / extension_target_norm
+    extension_target = (
+        extension_target
+        - float(np.dot(extension_target, opening_target)) * opening_target
+    )
+    extension_target_norm = float(np.linalg.norm(extension_target))
+    if extension_target_norm <= 1e-8:
+        raise ValueError("desired opening and extension axes must not be parallel")
+    extension_target = extension_target / extension_target_norm
+
+    current_y = np.cross(extension, opening)
+    target_y = np.cross(extension_target, opening_target)
+    current_frame = np.column_stack((opening, current_y, extension))
+    target_frame = np.column_stack((opening_target, target_y, extension_target))
+    rotation_delta = target_frame @ current_frame.T
+
+    cosine = float(np.clip((np.trace(rotation_delta) - 1.0) * 0.5, -1.0, 1.0))
+    angle = float(np.arccos(cosine))
+    if angle <= 1e-8:
+        return np.zeros(3, dtype=float)
+    if np.pi - angle <= 1e-5:
+        eigenvalues, eigenvectors = np.linalg.eig(rotation_delta)
+        axis_index = int(np.argmin(np.abs(eigenvalues - 1.0)))
+        axis = np.real(eigenvectors[:, axis_index])
+        axis_norm = float(np.linalg.norm(axis))
+        if axis_norm <= 1e-8:
+            raise RuntimeError("could not resolve 180-degree finger-pad alignment axis")
+        axis = axis / axis_norm
+    else:
+        axis = np.array([
+            rotation_delta[2, 1] - rotation_delta[1, 2],
+            rotation_delta[0, 2] - rotation_delta[2, 0],
+            rotation_delta[1, 0] - rotation_delta[0, 1],
+        ]) / (2.0 * np.sin(angle))
+    return axis * angle
+
+
 def observation_from_robosuite(
     observation: Mapping[str, Any],
     *,
