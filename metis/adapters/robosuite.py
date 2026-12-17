@@ -128,7 +128,7 @@ def make_robosuite_lift_env(
     except ImportError as exc:
         raise RuntimeError(
             "robosuite is optional; install METIS with "
-            "`pip install -e '.[robotics]'` to enable this environment."
+            "pip install -e '.[robotics]' to enable this environment."
         ) from exc
 
     env = robosuite.make(
