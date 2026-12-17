@@ -506,3 +506,47 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Threshold hysteresis:** the 1 mm slip threshold remains the anomaly detector; a separate 3 mm limit is now the abort envelope during post-probe stabilization, the remaining lift, and terminal hold. Probe evidence remains bounded to 3 mm and requires both pads to remain in contact. The vertical action ramp remains slew-limited to 0.04 normalized action units per 20 Hz step.
 - **Invariant:** no actuator range above ±14 N is used. The normalized close command remains +1.0; the code does not pretend that it can command more closure than the existing actuator interface allows. `actuation_authorized=False` remains unchanged.
 - **Execution status:** new CI and the fresh calibration/held-out run are pending. No performance or recovery result is claimed by this implementation entry.
+
+
+### 2026-12-17 — PRE-GRASP FORCE-CAP FRESH CALIBRATION AND HELD-OUT RESULT
+
+- **Run:** [GitHub Actions 50165686636](https://github.com/bio-ctrl/duna/actions/runs/50165686636), both jobs SUCCESS. Standard pytest **59 passed in 0.77 s**; robotics pytest **59 passed in 0.58 s**. Ruff, package/compile checks, repeated-session benchmarks, robosuite smoke, calibration, held-out diagnostic, and artifact upload succeeded.
+- **Experiment code commit:** `fe2056a4e6dc09a8a575bf31a847587c8387be95`. A subsequent diagnostics-string/formatting-only commit clarifying the 3 mm abort threshold is `b521b2ebd8a4b559af4078a91584d97471b0ea4e`; its CI run was queued at the time of this ledger append.
+- **Artifact:** [manipulation artifact 17168186890](https://github.com/bio-ctrl/duna/actions/runs/50165686636/artifacts/17168186890). It contains the full machine-readable per-trial rows and post-intervention per-step slip/contact/actuator/action traces.
+- **Force cap timing:** all matched Baseline and Duna trials applied the selected per-finger cap immediately after reset and before approach/grasp; all artifact rows confirm `gripper_force_cap_applied_before_grasp=True`. The cap then remained active through the 40 mm checkpoint and subsequent behavior.
+- **Threshold semantics:** event detection remained 1 mm plus the 10% symmetric contact-ratio residual trigger; the stabilization / remaining-lift / terminal-hold hard-abort threshold was 3 mm. Probe evidence also required both pads to remain contacting the cube and slip ≤3 mm. The vertical slew limit remained 0.04 normalized action units per 20 Hz step.
+- **Calibration seeds:** fresh `311, 313, 317`. Held-out `11, 23, 37` were not used to select a cap or tune the recovery policy. All three candidates were completed before the held-out diagnostic.
+- **Calibration totals:** Baseline 0/3 at ±14 N, ±12 N and ±10 N. Duna was 1/3 at ±14 N (seed 313), 0/3 at ±12 N, and 0/3 at ±10 N. The predeclared 3/3 Duna recovery gate therefore did not pass, so ±14 N remained the primary held-out cap and the held-out comparison is non-confirmatory.
+- **Held-out totals at ±14 N:** Baseline 0/3; Duna 0/3. Duna seed 11 failed in the probe; seed 23 completed probe and 0.20 s stabilization, entered remaining lift, then aborted at 3.061 mm and ended at 3.256 mm; seed 37 passed the probe but lost both pad contacts during stabilization, with slip jumping from 2.976 mm to 8.141 mm. The held-out task success criterion was not met on any seed.
+- **Force-cap calibration outcomes — all trial records, including failures:**
+
+| Cap / phase | Seed | Method | Task | Checkpoint (mm) | Probe max slip (mm) | Probe accepted | Stabilization | Recovery state | Memory after | Post-intervention max slip (mm) | Exact failure / abort reason |
+|---|---:|---|---|---:|---:|---|---|---|---|---:|---|
+| ±14 N calibration | 311 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 133.950 | None (task predicate false) |
+| ±14 N calibration | 311 | Duna | FAIL | 37.631 | 44.369 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.369 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±14 N calibration | 313 | Baseline | FAIL | 37.628 | — | — | — | NOT_RUN | NOT_USED | 133.982 | None (task predicate false) |
+| ±14 N calibration | 313 | Duna | PASS | 37.628 | 1.858 | Yes | PASS, 4 steps | READY_FOR_REPLAN | CURRENT | 2.098 | None |
+| ±14 N calibration | 317 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 134.132 | None (task predicate false) |
+| ±14 N calibration | 317 | Duna | FAIL | 37.631 | 43.433 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 43.433 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±12 N calibration | 311 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 133.953 | None (task predicate false) |
+| ±12 N calibration | 311 | Duna | FAIL | 37.631 | 44.365 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.365 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±12 N calibration | 313 | Baseline | FAIL | 37.628 | — | — | — | NOT_RUN | NOT_USED | 133.999 | None (task predicate false) |
+| ±12 N calibration | 313 | Duna | FAIL | 37.628 | 36.197 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 36.197 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±12 N calibration | 317 | Baseline | FAIL | 37.633 | — | — | — | NOT_RUN | NOT_USED | 134.144 | None (task predicate false) |
+| ±12 N calibration | 317 | Duna | FAIL | 37.633 | 44.550 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.550 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±10 N calibration | 311 | Baseline | FAIL | 37.631 | — | — | — | NOT_RUN | NOT_USED | 133.951 | None (task predicate false) |
+| ±10 N calibration | 311 | Duna | FAIL | 37.631 | 44.379 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.379 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±10 N calibration | 313 | Baseline | FAIL | 37.628 | — | — | — | NOT_RUN | NOT_USED | 134.009 | None (task predicate false) |
+| ±10 N calibration | 313 | Duna | FAIL | 37.628 | 45.818 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 45.818 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| ±10 N calibration | 317 | Baseline | FAIL | 37.633 | — | — | — | NOT_RUN | NOT_USED | 134.148 | None (task predicate false) |
+| ±10 N calibration | 317 | Duna | FAIL | 37.633 | 44.573 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.573 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| Held-out ±14 N | 11 | Baseline | FAIL | 37.635 | — | — | — | NOT_RUN | NOT_USED | 134.705 | None (task predicate false) |
+| Held-out ±14 N | 11 | Duna | FAIL | 37.635 | 44.407 | No | Not reached | HUMAN_REVIEW_REQUIRED | STALE | 44.407 | Duna contact-residual recovery did not establish CURRENT memory: simulator safety envelope did not clear; no estimate accepted |
+| Held-out ±14 N | 23 | Baseline | FAIL | 37.669 | — | — | — | NOT_RUN | NOT_USED | 136.309 | None (task predicate false) |
+| Held-out ±14 N | 23 | Duna | FAIL | 37.669 | 1.788 | Yes | PASS, 4 steps | HUMAN_REVIEW_REQUIRED | STALE | 3.256 | post-probe lift aborted: slip reached the 3 mm abort envelope or a fingerpad lost cube contact |
+| Held-out ±14 N | 37 | Baseline | FAIL | 37.632 | — | — | — | NOT_RUN | NOT_USED | 133.779 | None (task predicate false) |
+| Held-out ±14 N | 37 | Duna | FAIL | 37.632 | 2.124 | Yes | FAIL, 4 steps | HUMAN_REVIEW_REQUIRED | STALE | 8.141 | post-probe stabilization failed: slip reached the 3 mm abort envelope or a fingerpad lost cube contact |
+
+- **Interpretation:** moving the actuator cap before grasp enabled Duna to succeed on one fresh calibration seed (313), which is a useful causal clue. It did not make the configuration robust across calibration seeds or transfer to the held-out set. Seeds 311/317 and held-out 11 lost both pads during the probe. Held-out 23 stabilized and entered the ramp before crossing 3 mm at 0.35 s. Held-out 37 crossed from 2.976 mm to 8.141 mm while losing both pads during one stabilization step. No held-out lift succeeded.
+- **Physical limit remains:** even successful seed 313 is a single calibration outcome; this test does not demonstrate 3/3 repeatability. Keep PR #2 draft/open. No claim of held-out recovery or a Duna performance advantage is made. The full unedited step traces in artifact 17168186890 are authoritative for per-step diagnostics.
+- This entry supersedes the previous pre-grasp-cap implementation checkpoint as the latest experiment record and is additive; all historical entries remain unchanged.
