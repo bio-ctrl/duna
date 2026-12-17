@@ -1,3 +1,5 @@
+> **Historical snapshot (v0.1):** This report preserves the original 30-trial run and its initial uncertainty proxy. It has been superseded by [Repeated-Session Benchmark v0.3](REPEATED_SESSION_V0_3_REPORT.md), which adds propagated noise uncertainty, adaptive validation, an insufficient-evidence state, and a high-noise sensitivity run. Do not use this older run as the current benchmark result.
+
 # Repeated-Session Physical Memory Benchmark — Initial Results
 
 **Run date:** 2026-12-16 (America/Chicago; GitHub Actions timestamps are UTC)  
@@ -62,4 +64,4 @@ pytest
 python -m metis.benchmarks.repeated_session --trials 30 --output artifacts/repeated_session.json
 ```
 
-The GitHub Actions run above executed the test suite and benchmark and uploaded the generated JSON artifact. The 12 tests on that run passed. The later robosuite adapter additions are not included in that 12-test count; they require their own completed CI verification.
+The GitHub Actions run above executed the test suite and benchmark and uploaded the generated JSON artifact. The 12 tests on that run passed. This earlier run predates the robosuite adapter. The current v0.3 verification reports 17 passing tests and a separate successful robosuite smoke test.
