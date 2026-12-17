@@ -21,6 +21,7 @@ import numpy as np
 
 from metis.adapters.robosuite import (
     gripper_fingerpad_center_offset,
+    gripper_fingerpad_alignment_delta,
     gripper_grasp_site_offset,
 )
 from metis.memory import MemoryStatus, PhysicalMemoryStore
@@ -157,6 +158,7 @@ def _position_action(
     *,
     gripper_command: float,
     max_action_fraction: float,
+    orientation_action: np.ndarray | None = None,
 ) -> np.ndarray:
     """Build a bounded OSC_POSE delta action plus the default gripper command."""
     action = np.zeros(int(env.action_dim), dtype=float)
@@ -172,7 +174,11 @@ def _position_action(
     # robosuite's default fixed OSC_POSE maps normalized position inputs to
     # approximately +/- 0.05 m per policy step.
     action[:3] = np.clip(delta / 0.05, -max_action_fraction, max_action_fraction)
-    action[3:6] = 0.0
+    action[3:6] = (
+        np.zeros(3, dtype=float)
+        if orientation_action is None
+        else np.clip(np.asarray(orientation_action, dtype=float), -1.0, 1.0)
+    )
     action[6] = float(gripper_command)
     low, high = env.action_spec
     return np.clip(action, low, high)
@@ -216,6 +222,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
     gripper_site_offset_at_reset: list[float] | None = None
     fingerpad_geom_names: list[str] | None = None
     fingerpad_center_offset_at_reset: list[float] | None = None
+    pad_alignment_delta_initial_rad: list[float] | None = None
+    pad_alignment_error_after_rad: float | None = None
+    pad_alignment_steps = 0
     eef_quaternion_after_close: list[float] | None = None
     eef_grasp_target_error: float | None = None
     cube_contact_pairs_after_close: list[dict[str, str]] = []
@@ -256,6 +265,36 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
         pad_names, initial_pad_offset = gripper_fingerpad_center_offset(env, initial_eef)
         fingerpad_geom_names = list(pad_names)
         fingerpad_center_offset_at_reset = initial_pad_offset.copy().tolist()
+
+        # The UR5e/Robotiq85 mount has a robot-specific pad axis. Reorient the
+        # simulated gripper from its measured collision geometry before either
+        # controller approaches the cube. Both methods receive this identical
+        # geometry-only alignment; it is not learned from the evaluation result.
+        if robot == "UR5e":
+            alignment_start = gripper_fingerpad_alignment_delta(env, initial_eef)
+            pad_alignment_delta_initial_rad = alignment_start.copy().tolist()
+            if float(np.linalg.norm(alignment_start)) > 1e-4:
+                held_pad_center = initial_eef + initial_pad_offset
+                for _ in range(8):
+                    eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+                    remaining = gripper_fingerpad_alignment_delta(env, eef_now)
+                    remaining_norm = float(np.linalg.norm(remaining))
+                    if remaining_norm <= 0.015:
+                        break
+                    piece = remaining * min(1.0, 0.40 / remaining_norm)
+                    orientation_command = piece / 0.5
+                    step(_position_action(
+                        env,
+                        observation,
+                        held_pad_center,
+                        gripper_command=GRIPPER_OPEN_COMMAND,
+                        max_action_fraction=0.20,
+                        orientation_action=orientation_command,
+                    ))
+                    pad_alignment_steps += 1
+            eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
+            final_alignment = gripper_fingerpad_alignment_delta(env, eef_now)
+            pad_alignment_error_after_rad = float(np.linalg.norm(final_alignment))
 
         # Grasp, probe, and lift targets use the live midpoint of the actual
         # finger-pad collision geoms, not only the gripper actuation reference.
@@ -533,6 +572,9 @@ def run_trial(robot: str, method: str, seed: int) -> dict[str, Any]:
             "eef_to_gripper_site_offset_at_reset_m": gripper_site_offset_at_reset,
             "fingerpad_collision_geoms": fingerpad_geom_names,
             "eef_to_fingerpad_center_offset_at_reset_m": fingerpad_center_offset_at_reset,
+            "pad_alignment_delta_initial_rad": pad_alignment_delta_initial_rad,
+            "pad_alignment_error_after_rad": pad_alignment_error_after_rad,
+            "pad_alignment_steps": pad_alignment_steps,
             "lift_action_fraction": lift_action_fraction if perturbation_applied else None,
             "recovery_state": recovery_state,
             "memory_status_after": memory_status_after,
@@ -626,7 +668,7 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             ),
             "initial_condition_matching": "separate fresh environments, same robot and explicit seed; positions compared at atol=1e-8 m",
             "shared_pre_policy_diagnostic": "both methods perform the same 20 mm low-speed lift after the matched payload/friction intervention",
-            "gripper_target_frame": "live midpoint of finger-pad collision geoms; arm EEF target is offset by current pad-center-to-EEF transform",
+            "gripper_target_frame": "live midpoint of finger-pad collision geoms with UR5e-only world-axis alignment from live opening and extension vectors",
         },
         "trials": rows,
         "aggregates": summarize_trials(rows),
@@ -635,6 +677,7 @@ def run_benchmark(trials_per_case: int = 3) -> dict[str, Any]:
             "The mass change is an explicit MuJoCo model intervention applied only after the simulator grasp predicate succeeds.",
             "The payload and cube sliding-friction changes are explicit MuJoCo model interventions applied only after the simulator grasp predicate succeeds.",
             "Cartesian grasp, probe, and lift targets use the live midpoint of the finger-pad collision geoms; the gripper grip_site is retained as a separate actuation-reference diagnostic.",
+            "UR5e receives a bounded pre-grasp orientation alignment computed from the live left/right pad opening axis and EEF-to-pad extension vector. The same correction is applied to Baseline and METIS and its residual is logged.",
             "The METIS re-probe estimates a tangential/normal finger-pad contact-wrench ratio from simulated action/contact residuals. This is a friction-utilization proxy during contact, not a calibrated material coefficient or physical force/torque sensor measurement.",
             "METIS's downstream action scaling is a slower simulated Cartesian trajectory based on the contact proxy; it is not a verified safety controller or physical grasp-force adaptation.",
             "Contact forces are MuJoCo contact-pair forces, not calibrated physical force/torque sensor measurements.",
