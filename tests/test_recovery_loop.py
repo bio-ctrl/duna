@@ -162,3 +162,43 @@ def test_non_simulation_event_is_rejected(tmp_path):
     ))
     assert result.state is RecoveryState.HUMAN_REVIEW_REQUIRED
     assert store.latest("object-1", "mass").status is MemoryStatus.CURRENT
+
+
+
+def test_recovery_requests_second_probe_when_first_is_too_uncertain(tmp_path):
+    store = _store_with_mass(tmp_path)
+    loop = SimulationRecoveryLoop(store, max_probe_attempts=2)
+    loop.observe(RecoveryEvent(
+        object_id="object-1",
+        parameter="mass",
+        predicted_value=1.0,
+        observed_value=1.5,
+        predicted_std=0.02,
+        observation_std=0.02,
+    ))
+
+    first = loop.accept_probe(ProbeMeasurement(
+        value=1.5,
+        standard_deviation=0.2,
+        unit="kg",
+        evidence_episode_id="recovery-uncertain",
+        conditions={"simulator": "test"},
+        safety_envelope_clear=True,
+    ))
+    assert first.state is RecoveryState.PROBE_REQUESTED
+    assert first.probe_request is not None
+    assert first.probe_request.attempt_number == 2
+    assert store.latest("object-1", "mass").status is MemoryStatus.INSUFFICIENT_EVIDENCE
+
+    second = loop.accept_probe(ProbeMeasurement(
+        value=1.48,
+        standard_deviation=0.03,
+        unit="kg",
+        evidence_episode_id="recovery-confirmation",
+        conditions={"simulator": "test"},
+        safety_envelope_clear=True,
+    ))
+    assert second.state is RecoveryState.READY_FOR_REPLAN
+    assert second.replan_required
+    assert store.latest("object-1", "mass").status is MemoryStatus.CURRENT
+    assert len(store.latest("object-1", "mass").evidence_episode_ids) == 2
