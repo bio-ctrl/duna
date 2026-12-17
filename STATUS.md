@@ -323,3 +323,40 @@ The sprint runs technical development and funding readiness in parallel. The tec
 - **Not yet delivered:** no friction-shift manipulation run; no successful UR5e grasp/lift; no sensor-driven slip-to-recovery wiring; no statistically powered comparison; no split-screen video/HUD artifact; no real robot or university lab experiment; no sim-to-real evidence; no calibrated physical force readings; no physical safety certification; no hardware driver or physical actuation. The current Panda benchmark is a working narrow simulation experiment, not a broad robot capability demonstration.
 - **Next technical gate:** resolve UR5e Robotiq finger-to-cube geometry with a documented, robot-model-specific grasp configuration and contact validation, without substituting another gripper or changing conditions solely to force success. Then rerun paired baseline/METIS trials with the same seeds and payload perturbation. After both arm grasp paths work, extend to a separately identified friction shift and only then consider synchronized split-screen telemetry rendering.
 - All work remains simulation-only. `actuation_authorized=False`; no physical robot is connected. EGS, Ceres, and Clymene remain untouched.
+
+
+### 2026-12-16/17 — CONTACT-RESIDUAL PROVENANCE FIX AND UR5E ORIENTATION ITERATION VERIFIED; UR5E BLOCKER REMAINS
+
+- **Scope:** METIS repository only. No edits to EGS, Ceres, or Clymene. All manipulation work remains robosuite 1.5.2 / MuJoCo simulation-only; no physical robot is connected and `actuation_authorized=False`.
+- **Latest code commit:** `c6505d6d9603acac14497dc50d9446137b735e2b`.
+- **Latest complete GitHub Actions verification:** [run 49974116434](https://github.com/bio-ctrl/metis.ai/actions/runs/49974116434) — SUCCESS. Standard pytest: **53 passed in 0.42 s**. Robotics-environment pytest: **53 passed in 0.62 s**. All four Panda/UR5e robosuite smoke cases passed. The 12-trial paired manipulation experiment completed and its artifact uploaded.
+- **Result artifact:** [metis-robosuite-manipulation-showdown, artifact 17079951413](https://github.com/bio-ctrl/metis.ai/actions/runs/49974116434/artifacts/17079951413). Repeated-session benchmark artifact: [17078409613](https://github.com/bio-ctrl/metis.ai/actions/runs/49974116434/artifacts/17078409613).
+
+#### Matched Panda results (3 seeds per controller)
+
+- The same 4× cube payload increase and cube sliding-friction intervention (MuJoCo coefficient **1.0 → 0.08**) were applied after confirmed grasp in **3/3** Baseline trials and **3/3** METIS trials.
+- Baseline: grasp **3/3**; Lift success **3/3**; mean slip **0.001325876 m (1.326 mm)**; mean final cube displacement **0.142348380 m**; mean peak cube-contact force **8.806398 N**; recovery **0 steps / 0 simulated seconds**.
+- METIS: grasp **3/3**; Lift success **3/3**; mean slip **0.001325876 m (1.326 mm)**; mean final cube displacement **0.142348380 m**; mean peak cube-contact force **8.806398 N**; recovery **0 steps / 0 simulated seconds**.
+- The pre/post contact-friction-utilization ratios were respectively **0.495734 → 0.510956** (seed 11), **0.107644 → 0.093351** (seed 23), and **0.061878 → 0.080419** (seed 37). None crossed the configured recovery trigger. METIS correctly retained CURRENT memory without probing, but it did not adapt its lift policy in these trials. The controllers therefore tied on all reported Panda aggregate outcomes.
+- **Interpretation:** the combined payload-plus-low-friction perturbation did not make the baseline fail. It verifies the matched simulator intervention and telemetry path, not a Baseline-versus-METIS performance advantage.
+
+#### Matched UR5e results (3 seeds per controller)
+
+- Baseline: grasp **0/3**; perturbation applied **0/3**; Lift success **0/3**.
+- METIS: grasp **0/3**; perturbation applied **0/3**; Lift success **0/3**.
+- All six UR5e trials retained only table–cube contact pairs after close; no Robotiq fingerpad-to-cube contact was observed. Mean final cube displacement was **0.018432181 m**, which is not a lift and is retained as failed-trial motion. Mean peak cube-contact force was **0.945769 N**; mean whole-scene contact force peak was **160.060450 N** and is not a grasp-force measurement.
+- The live finger-pad collision geometry midpoint is now used as the Cartesian target reference, and the gripper grip_site remains logged separately. UR5e receives a geometry-derived pre-grasp orientation alignment using the left/right pad separation axis and long local pad axes. Increasing the settling sequence from 8 to 40 small OSC increments reduced but did not resolve the orientation residual: final error remained **2.335–2.346 rad**. The commanded alignment is therefore **not validated and does not fix UR5e grasping**. This remains an open robot-model/controller-frame integration blocker.
+- A previous attempt at the same orientation helper had a finger-name matching defect (the arm prefix `right` was mistaken for the right-hand pad). That CI run, [49973330997](https://github.com/bio-ctrl/metis.ai/actions/runs/49973330997), failed with **51 passed / 2 failed**. The matcher was corrected to distinguish `left_fingerpad` and `right_fingerpad`; the latest complete run now passes all 53 tests. Failure history is preserved.
+
+#### Recovery measurement provenance correction
+
+- The earlier benchmark initialized memory with the cube material-friction coefficient and fused it with a tangential/normal contact-wrench ratio. Those values are not the same physical quantity; results from that version must not be used as evidence of valid parameter fusion.
+- The latest code now initializes and updates the same parameter, `contact_friction_utilization`, from pre- and post-intervention fingerpad/cube contact-wrench ratios. The material coefficient remains separately reported as `friction_before` / `friction_after`. If the pre-intervention contact measurement is unavailable, METIS fails closed with INSUFFICIENT_EVIDENCE instead of substituting the material coefficient.
+- The bounded probe remains **0.10 simulated seconds** (two controller steps at 20 Hz) when triggered. In the latest Panda run, no anomaly crossed the recovery trigger, so a 0.10 s recovery was **not** exercised. Do not claim a verified recovery-latency improvement from this run.
+
+#### Current delivery status and next gates
+
+- **Delivered:** live finger-pad midpoint targeting; logged UR5e pad axes/alignment residual; combined payload-plus-friction simulator intervention; matched Baseline/METIS trials; contact-force, slip, displacement, recovery-step, and success metrics; same-quantity contact-utilization memory; 53-test CI and robosuite smoke verification.
+- **Not delivered:** successful UR5e grasp/lift; an orientation correction that converges; a stress condition under which Baseline fails and METIS succeeds; a calibrated force-limited or deformable/fragile-object damage model; validated mass inference; a METIS recovery event on the latest Panda trials; split-screen/HUD demo; real-robot, sim-to-real, or safety-certification evidence.
+- **Next technical gate:** inspect the UR5e Robotiq85 composed controller/gripper frames and actual live opening/extension axes; determine why OSC alignment leaves >2.3 rad residual before changing more quaternions or force gains. Add explicit pre/post axis telemetry and prove fingerpad/cube contacts before running payload/friction perturbations. Separately calibrate a simulator-only fragile-object or limited-gripper-effort stress model before claiming the baseline-break requirement.
+- The benchmark is a narrow simulator experiment. Failed grasps remain in denominators. No physical actuation or unattended hardware operation is authorized or claimed.
