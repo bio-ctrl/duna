@@ -366,7 +366,14 @@ The sprint runs technical development and funding readiness in parallel. The tec
 
 - Project identity changes from METIS to **Duna Robotics**; the flagship product name is **Duna Physical Memory Engine** and the Python package is `duna`.
 - This entry is additive. All earlier dated METIS milestones, experiment attributions, run URLs, commit URLs, metrics, failures, and evidence limitations remain preserved verbatim.
-- The package migration is being performed on `rebrand/duna-robotics`; `main` is not modified by this branch.
+- The package migration is implemented on `rebrand/duna-robotics`; `main` is not modified by this branch.
 - Historical experiment JSON keys and established controller/result labels such as `metis_memory` and `METIS` remain unchanged where they are part of existing result schemas.
 - GitHub repository metadata was observed as `bio-ctrl/duna` on 2026-12-17, before this migration PR was merged. The migration does not rename the GitHub repository; its current canonical identity is recorded as observed.
-- Validation status: PENDING until the complete pytest suite, import checks, Ruff, and CI workflows finish on this branch.
+- **Validated code commit:** `e45fffb4ea319a58b43c81e01116cf87bc208aba`.
+- **Final CI:** [GitHub Actions run 50154556065](https://github.com/bio-ctrl/duna/actions/runs/50154556065) — both jobs SUCCESS.
+- **Package/import checks:** `import duna` passed; `importlib.util.find_spec("metis") is None`; `compileall` passed.
+- **Ruff:** `ruff check duna experiments tests` passed with only F401/F821 enabled. The first run found one unused import (F401), which was removed without reformatting unrelated code or changing logic.
+- **Pytest:** standard environment **53 passed in 0.53s**; robotics environment **53 passed in 0.78s**.
+- **Benchmarks and robotics checks:** both repeated-session noise configurations passed; robosuite smoke and paired Panda/UR5e showdown completed. Artifacts: [repeated-session](https://github.com/bio-ctrl/duna/actions/runs/50154556065/artifacts/17162578487) and [manipulation showdown](https://github.com/bio-ctrl/duna/actions/runs/50154556065/artifacts/17162359570).
+- **Invariant audit:** lifecycle values remain PROVISIONAL / CURRENT / STALE / INSUFFICIENT_EVIDENCE; recovery authorization remains fail-closed with `actuation_authorized=False`; units, provenance, and control logic were not intentionally changed.
+- **Validation status: COMPLETE for the migration branch.** PR #1 remains draft/open and unmerged; repository `main` remains unchanged.
