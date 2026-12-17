@@ -7,7 +7,7 @@ vision, friction, or sim-to-real experiment.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import json
 from pathlib import Path
 from statistics import mean, median
@@ -21,6 +21,7 @@ from metis.memory import MemoryStatus, PhysicalMemoryStore, ResidualChangeMonito
 @dataclass(frozen=True)
 class ProbeResult:
     estimated_mass_kg: float
+    mass_std_kg: float
     acceleration_m_s2: float
     samples: int
 
@@ -74,12 +75,24 @@ def simulate_mass_probe(
         0.0, position_noise_std_m, size=positions.shape
     )
     centered_time = times - times.mean()
-    quadratic = np.polyfit(centered_time, measured_positions, deg=2)
-    acceleration = float(2.0 * quadratic[0])
-    if not np.isfinite(acceleration) or acceleration <= 0:
+    design = np.column_stack(
+        [centered_time**2, centered_time, np.ones_like(centered_time)]
+    )
+    coefficients, _, rank, _ = np.linalg.lstsq(design, measured_positions, rcond=None)
+    acceleration = float(2.0 * coefficients[0])
+    if rank != 3 or not np.isfinite(acceleration) or acceleration <= 0:
         raise RuntimeError("invalid acceleration estimate; probe is not identifiable")
+
+    # Propagate the known injected Gaussian position-noise variance through
+    # the quadratic least-squares fit and m=F/a. In hardware this noise model
+    # would need calibration rather than being read from simulator settings.
+    coefficient_covariance = (position_noise_std_m**2) * np.linalg.inv(design.T @ design)
+    acceleration_std = 2.0 * float(np.sqrt(max(coefficient_covariance[0, 0], 0.0)))
+    mass_estimate = float(force_n / acceleration)
+    mass_std = abs(force_n / (acceleration**2)) * acceleration_std
     return ProbeResult(
-        estimated_mass_kg=float(force_n / acceleration),
+        estimated_mass_kg=mass_estimate,
+        mass_std_kg=float(mass_std),
         acceleration_m_s2=acceleration,
         samples=len(times),
     )
@@ -100,6 +113,17 @@ def _probe_mean(
         )
         for offset in range(count)
     ]
+
+
+def _combine_probe_estimates(probes: list[ProbeResult]) -> tuple[float, float]:
+    """Return the mean estimate and propagated standard error of that mean."""
+    if not probes:
+        raise ValueError("at least one probe is required")
+    estimate = mean(probe.estimated_mass_kg for probe in probes)
+    standard_error = float(
+        np.sqrt(sum(probe.mass_std_kg**2 for probe in probes)) / len(probes)
+    )
+    return float(estimate), standard_error
 
 
 def _relative_error_percent(estimate: float, truth: float) -> float:
@@ -180,15 +204,13 @@ def run_benchmark(
             count=3,
             noise_std_m=noise_std_m,
         )
-        metis_estimate = mean(p.estimated_mass_kg for p in initial_results)
+        metis_estimate, metis_standard_error = _combine_probe_estimates(initial_results)
         record = store.add_estimate(
             object_id="object-001",
             parameter="mass",
             value=metis_estimate,
             unit="kg",
-            standard_deviation=float(np.std(
-                [p.estimated_mass_kg for p in initial_results], ddof=1
-            )),
+            standard_deviation=metis_standard_error,
             conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
             evidence_episode_ids=[f"{trial_seed}-A-{i}" for i in range(3)],
             status=MemoryStatus.CURRENT,
@@ -219,14 +241,13 @@ def run_benchmark(
                 abs(record.value), 1e-12
             )
 
-            # Use stored across-probe dispersion as a provisional uncertainty
-            # proxy for both prior-model and validation-probe uncertainty.
-            # This proxy requires calibration on richer/noisier data.
+            # Propagate the known injected sensor-noise variance through the
+            # regression for this probe. For hardware, noise must be calibrated.
             assessment = monitor.assess(
                 predicted_value=record.value,
                 observed_value=validation_estimate,
                 predicted_std=record.standard_deviation,
-                observation_std=record.standard_deviation,
+                observation_std=validation.mass_std_kg,
             )
             changed = assessment.stale
             normalized_residuals.append(assessment.normalized_residual)
@@ -249,15 +270,13 @@ def run_benchmark(
                     noise_std_m=noise_std_m,
                 )
                 combined = [validation, *extra]
-                metis_estimate = mean(p.estimated_mass_kg for p in combined)
+                metis_estimate, metis_standard_error = _combine_probe_estimates(combined)
                 record = store.add_estimate(
                     object_id="object-001",
                     parameter="mass",
                     value=metis_estimate,
                     unit="kg",
-                    standard_deviation=float(np.std(
-                        [p.estimated_mass_kg for p in combined], ddof=1
-                    )),
+                    standard_deviation=metis_standard_error,
                     conditions={"simulator": "MuJoCo", "gravity": "zero", "contact": "disabled"},
                     evidence_episode_ids=[
                         f"{trial_seed}-{session_index}-{i}" for i in range(3)
@@ -298,7 +317,7 @@ def run_benchmark(
         }
 
     return {
-        "benchmark": "METIS repeated-session physical-memory baseline",
+        "benchmark": "METIS repeated-session physical-memory baseline v0.2",
         "seed": seed,
         "trials": trials,
         "session_truth_masses_kg": dict(zip(session_names, session_truths)),
@@ -313,6 +332,7 @@ def run_benchmark(
             "initial_memory_probes": 3,
             "validation_probes_per_reuse_session": 1,
             "change_threshold_sigma": change_threshold_sigma,
+            "uncertainty_method": "propagated known injected Gaussian position-noise variance through quadratic OLS covariance and m=F/a",
             "changed_mass_fraction": 0.50,
         },
         "change_monitor": {
@@ -330,7 +350,7 @@ def run_benchmark(
             "Simulation only; no physical robot, camera, tactile sensor, or sim-to-real transfer.",
             "Gravity-free and contact-free single-body dynamics.",
             "Known applied force; mass is the only changing physical parameter.",
-            "The residual monitor uses across-probe dispersion as a provisional uncertainty proxy; calibration and threshold selection remain open research tasks.",
+            "The residual monitor uses the known injected Gaussian position-noise level for uncertainty propagation; real sensors would require independent noise calibration.",
             "Interaction counts are simulated probe episodes, not robot cycles, wall-clock latency, or monetary savings.",
             "The benchmark tests a narrow repeated-session hypothesis and does not establish novelty.",
         ],
