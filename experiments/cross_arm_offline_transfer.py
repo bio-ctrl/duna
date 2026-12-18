@@ -126,7 +126,9 @@ def run_benchmark(
                 predicted_value=prior.value,
                 observed_value=float(metrics_b[mean_key]),
                 predicted_std=prior.standard_deviation,
-                observation_std=max(float(metrics_b[std_key]), floor),
+                # Compare aggregate means using the declared instrument floor;
+                # empirical spread is evaluated separately as an evidence bound.
+                observation_std=floor,
             )
             session_b_residuals[parameter] = assessment.normalized_residual
             if assessment.stale:
@@ -143,7 +145,9 @@ def run_benchmark(
                 predicted_value=prior.value,
                 observed_value=float(metrics_c[mean_key]),
                 predicted_std=prior.standard_deviation,
-                observation_std=max(float(metrics_c[std_key]), floor),
+                # High sample noise must not hide a mean shift: residual detection
+                # uses the declared noise floor while sample spread gates refresh.
+                observation_std=floor,
             )
             session_c_residuals[parameter] = assessment.normalized_residual
             change_detected = change_detected or assessment.stale
