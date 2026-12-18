@@ -1651,7 +1651,8 @@ UR5E_ALIGNMENT_TOLERANCE_RAD = 0.04
 UR5E_ALIGNMENT_MAX_STEPS = 40
 UR5E_APPROACH_MAX_STEPS = 120
 UR5E_DESCEND_MAX_STEPS = 120
-UR5E_CLOSE_MAX_STEPS = 50
+UR5E_GRIPPER_CLOSE_TIMEOUT_S = 10.0
+UR5E_GRIPPER_POSITION_TOLERANCE_RAD = 0.01
 
 
 def _ur5e_controller_reference_pose(env: Any) -> tuple[Any, int, str, np.ndarray, np.ndarray]:
@@ -1838,6 +1839,29 @@ def _ur5e_gripper_motion_telemetry(env: Any) -> dict[str, Any]:
     }
 
 
+def _ur5e_gripper_actuator_target_error(env: Any) -> float:
+    """Return max Robotiq position-actuator target error in joint radians."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    errors = []
+    for actuator_id in range(int(model.nu)):
+        name = str(model.actuator(actuator_id).name).lower()
+        if not (name.endswith("finger_1") or name.endswith("finger_2")):
+            continue
+        joint_id = int(model.actuator_trnid[actuator_id, 0])
+        if joint_id < 0:
+            continue
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        target_position = float(data.ctrl[actuator_id])
+        actual_position = float(data.qpos[qpos_address])
+        errors.append(abs(target_position - actual_position))
+    if len(errors) != 2:
+        raise RuntimeError(
+            f"expected two Robotiq85 finger position actuators, found {len(errors)}"
+        )
+    return float(max(errors))
+
+
 def _ur5e_fingerpad_cube_contacts(
     env: Any,
     cube_body_id: int,
@@ -2018,10 +2042,22 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
 
         pre_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         close_steps = 0
+        control_frequency_hz = float(getattr(env, "control_freq", 20.0))
+        if not np.isfinite(control_frequency_hz) or control_frequency_hz <= 0:
+            raise RuntimeError("UR5e Lift environment exposed an invalid control frequency")
+        close_step_limit = int(np.ceil(
+            UR5E_GRIPPER_CLOSE_TIMEOUT_S * control_frequency_hz
+        ))
         contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
         grasp_predicate = _ur5e_grasp_predicate(env)
-        for _ in range(UR5E_CLOSE_MAX_STEPS):
+        close_actuator_target_error = _ur5e_gripper_actuator_target_error(env)
+        for _ in range(close_step_limit):
             if contact_state["both_fingerpads_contacting_cube"] and grasp_predicate:
+                break
+            if (
+                close_steps > 0
+                and close_actuator_target_error <= UR5E_GRIPPER_POSITION_TOLERANCE_RAD
+            ):
                 break
             action = _ur5e_gripper_position_action(
                 env,
@@ -2033,6 +2069,7 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             close_steps += 1
             contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
             grasp_predicate = _ur5e_grasp_predicate(env)
+            close_actuator_target_error = _ur5e_gripper_actuator_target_error(env)
 
         post_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         _, _, final_site_name, final_site_position, final_site_rotation = (
@@ -2084,6 +2121,9 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             "descend_steps": descend_steps,
             "descend_position_error_m": descend_error,
             "close_steps": close_steps,
+            "close_step_limit": close_step_limit,
+            "close_timeout_s": UR5E_GRIPPER_CLOSE_TIMEOUT_S,
+            "close_actuator_target_error_rad": close_actuator_target_error,
             "gripper_motion_telemetry": {
                 "reset": initial_gripper_telemetry,
                 "before_close": pre_close_gripper_telemetry,
