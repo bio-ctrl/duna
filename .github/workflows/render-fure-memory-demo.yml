@@ -139,7 +139,10 @@ jobs:
             echo "README GIF preview is already up to date."
           else
             git commit -m "docs: publish Fure ops showcase GIF preview [skip ci]"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            # Rebase this generated binary-asset commit if other branch writes
+            # landed after the workflow checkout. Never force-push the branch.
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push --ff-only origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
       - name: Upload MP4s, GIF preview, and JSON safety ledger
