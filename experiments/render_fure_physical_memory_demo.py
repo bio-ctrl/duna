@@ -383,7 +383,7 @@ def compose_landscape_frame(
     _draw_pipeline_landscape(canvas, _state_slot(frame_index, total_frames))
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, 1010, 1920, 1080), fill=_rgb(TOPBAR))
-    _label(draw, (30, 1022), "simulation_only=True    |    actuation_authorized=False", 15, GREEN, True)
+    _label(draw, (30, 1022), "simulation_only=True  |  offline_analysis_only=True  |  actuation_authorized=False", 15, GREEN, True)
     _label(draw, (1110, 1024), "* HUMANOID = FUTURE TARGET ONLY · NOT VALIDATED", 12, AMBER, True)
     return np.asarray(canvas, dtype=np.uint8)
 
@@ -512,7 +512,7 @@ def compose_portrait_frame(
     _draw_portrait_pipeline(canvas, _state_slot(frame_index, total_frames))
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, 1870, 1080, 1920), fill=_rgb(TOPBAR))
-    _label(draw, (28, 1881), "simulation_only=True  |  actuation_authorized=False", 13, GREEN, True)
+    _label(draw, (28, 1881), "simulation_only=True  |  offline_analysis_only=True  |  actuation_authorized=False", 13, GREEN, True)
     return np.asarray(canvas, dtype=np.uint8)
 
 
