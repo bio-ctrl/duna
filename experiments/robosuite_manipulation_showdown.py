@@ -1740,6 +1740,33 @@ def _ur5e_gripper_position_action(
     return np.clip(action, low, high)
 
 
+def _ur5e_gripper_orientation_action(
+    env: Any,
+    orientation_delta_world: np.ndarray,
+    *,
+    gripper_command: float,
+) -> np.ndarray:
+    """Issue an orientation-only OSC increment while holding the current position goal."""
+    controller, _, _, _, _ = _ur5e_controller_reference_pose(env)
+    rotation_vector = np.asarray(orientation_delta_world, dtype=float)
+    if rotation_vector.shape != (3,) or not np.all(np.isfinite(rotation_vector)):
+        raise ValueError("orientation_delta_world must be a finite 3D rotation vector")
+    scale = np.abs(np.asarray(controller.output_max[3:6], dtype=float))
+    if scale.shape != (3,) or np.any(scale <= 1e-10):
+        raise RuntimeError("UR5e OSC orientation output scale is invalid")
+    action = np.zeros(int(env.action_dim), dtype=float)
+    if action.size != 7:
+        raise RuntimeError("UR5e Lift expects a 7D OSC_POSE + Robotiq grip action")
+    action[3:6] = np.clip(
+        rotation_vector / scale,
+        controller.input_min[3:6],
+        controller.input_max[3:6],
+    )
+    action[6] = float(gripper_command)
+    low, high = env.action_spec
+    return np.clip(action, low, high)
+
+
 def _ur5e_fingerpad_cube_contacts(
     env: Any,
     cube_body_id: int,
@@ -1829,11 +1856,10 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
         )
         alignment_steps = 0
         if float(np.linalg.norm(alignment_delta)) > UR5E_ALIGNMENT_TOLERANCE_RAD:
-            action = _ur5e_gripper_position_action(
+            action = _ur5e_gripper_orientation_action(
                 env,
-                initial_pad_midpoint,
+                alignment_delta,
                 gripper_command=GRIPPER_OPEN_COMMAND,
-                orientation_delta_world=alignment_delta,
             )
             observation = env.step(action)[0]
             alignment_steps = 1
@@ -1857,15 +1883,18 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             )))
             if achieved_alignment_error <= UR5E_ALIGNMENT_TOLERANCE_RAD:
                 break
-            action = _ur5e_gripper_position_action(
+            action = _ur5e_gripper_orientation_action(
                 env,
-                initial_pad_midpoint,
+                np.zeros(3, dtype=float),
                 gripper_command=GRIPPER_OPEN_COMMAND,
-                orientation_delta_world=np.zeros(3, dtype=float),
             )
             observation = env.step(action)[0]
             alignment_steps += 1
 
+        # Position corrections below are recomputed from achieved pose; in
+        # achieved mode each delta targets the measured absolute waypoint
+        # rather than accumulating onto an older desired position.
+        controller.set_goal_update_mode("achieved")
         cube_center = np.asarray(observation["cube_pos"], dtype=float).copy()
         support_normal = np.asarray(plan["support_normal_world"], dtype=float)
         approach_offset = (
