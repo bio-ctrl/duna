@@ -1,0 +1,66 @@
+name: UR5e Robotiq85 Geometry and OSC Audit
+
+on:
+  push:
+    branches:
+      - fix/ur5e-grasp-alignment
+    paths:
+      - "fure/adapters/robosuite.py"
+      - "experiments/ur5e_grasp_alignment_audit.py"
+      - "experiments/robosuite_manipulation_showdown.py"
+      - ".github/workflows/ur5e-grasp-alignment-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ur5e-frame-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Fure robotics dependencies
+        run: python -m pip install -e ".[robotics,dev]"
+      - name: Run reset geometry and OSC tracking audit
+        run: |
+          python experiments/ur5e_grasp_alignment_audit.py \
+            --seeds 11 23 37 \
+            --output artifacts/ur5e_grasp_alignment_audit.json
+      - name: Verify audit evidence boundary and frame telemetry
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("artifacts/ur5e_grasp_alignment_audit.json").read_text())
+          assert result["robot"] == "UR5e"
+          assert result["gripper"] == "Robotiq85"
+          assert result["actuation_authorized"] is False
+          assert len(result["trials"]) == 3
+          for trial in result["trials"]:
+              geometry = trial["reset_geometry"]
+              osc = trial["osc"]
+              assert geometry["grip_site_name"].endswith("grip_site")
+              assert geometry["left_fingerpad_name"]
+              assert geometry["right_fingerpad_name"]
+              assert len(geometry["grip_site_rotation_world"]) == 3
+              assert len(geometry["left_fingerpad_rotation_world"]) == 3
+              assert len(geometry["right_fingerpad_rotation_world"]) == 3
+              assert osc["controller_reference_site"] == geometry["grip_site_name"]
+              assert osc["input_reference_frame"] == "world"
+              assert osc["alignment_steps_executed"] <= 40
+              assert trial["actuation_authorized"] is False
+          print("UR5e frame and OSC audit records verified.")
+          PY
+      - name: Upload UR5e frame audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ur5e-grasp-alignment-audit
+          path: artifacts/ur5e_grasp_alignment_audit.json
+          if-no-files-found: error
+          retention-days: 30

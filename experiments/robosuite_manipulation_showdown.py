@@ -22,7 +22,9 @@ import numpy as np
 from fure.adapters.robosuite import (
     gripper_fingerpad_center_offset,
     gripper_fingerpad_alignment_delta,
+    gripper_fingerpad_frame_diagnostics,
     gripper_grasp_site_offset,
+    gripper_top_down_alignment_plan,
 )
 from fure.memory import MemoryStatus, PhysicalMemoryStore
 from fure.benchmarks.manipulation_showdown import (
@@ -460,7 +462,11 @@ def run_trial(
 
     The callback is simulation-only and receives each rendered RGB frame plus
     the contemporaneous telemetry snapshot. No physical actuation is possible.
+    UR5e requests use a separate Robotiq85 grasp-qualification path; the Panda
+    force-cap and controller behavior below remain Panda-specific.
     """
+    if robot == "UR5e":
+        return run_ur5e_grasp_trial(method, seed)
     import robosuite
 
     env = _make_env(
@@ -1640,6 +1646,818 @@ def run_trial(
         env.close()
 
 
+
+UR5E_ALIGNMENT_TOLERANCE_RAD = 0.04
+UR5E_ALIGNMENT_MAX_STEPS = 40
+UR5E_APPROACH_MAX_STEPS = 120
+UR5E_DESCEND_MAX_STEPS = 120
+UR5E_GRIPPER_CLOSE_TIMEOUT_S = 10.0
+UR5E_GRIPPER_POSITION_TOLERANCE_RAD = 0.01
+
+
+def _ur5e_controller_reference_pose(env: Any) -> tuple[Any, int, str, np.ndarray, np.ndarray]:
+    """Read the live OSC controller's own grip_site pose."""
+    controller = env.robots[0].composite_controller.part_controllers["right"]
+    sim = controller.sim
+    model = sim.model._model
+    data = sim.data._data
+    site_name = str(controller.ref_name)
+    site_ids = [
+        index for index in range(int(model.nsite))
+        if str(model.site(index).name) == site_name
+    ]
+    if len(site_ids) != 1:
+        raise RuntimeError(
+            f"OSC controller reference site {site_name!r} resolved to {site_ids}"
+        )
+    site_id = int(site_ids[0])
+    position = np.asarray(data.site_xpos[site_id], dtype=float).copy()
+    rotation = np.asarray(data.site_xmat[site_id], dtype=float).reshape(3, 3).copy()
+    if position.shape != (3,) or not np.all(np.isfinite(position)):
+        raise RuntimeError("UR5e OSC controller grip_site position is invalid")
+    if rotation.shape != (3, 3) or not np.all(np.isfinite(rotation)):
+        raise RuntimeError("UR5e OSC controller grip_site rotation is invalid")
+    if str(controller.input_ref_frame) != "world":
+        raise RuntimeError(
+            f"UR5e grasp action builder requires world-frame OSC, got {controller.input_ref_frame!r}"
+        )
+    return controller, site_id, site_name, position, rotation
+
+
+def _ur5e_position_delta_for_gripper_command(
+    target_position_world: Any,
+    achieved_position_world: Any,
+    desired_goal_position_world: Any | None,
+    *,
+    gripper_command: float,
+) -> tuple[np.ndarray, str]:
+    """Match position deltas to robosuite's gripper-coupled OSC update mode.
+
+    In robosuite 1.5.2 CompositeController chooses the arm OSC update mode
+    using the final full-action element. For UR5e / Robotiq85 this is the
+    gripper command: positive selects desired and zero/negative selects
+    achieved. The reference position used to compute the delta must match
+    that mode or errors will be repeatedly accumulated during a close.
+    """
+    target = np.asarray(target_position_world, dtype=float)
+    achieved = np.asarray(achieved_position_world, dtype=float)
+    if (
+        target.shape != (3,)
+        or achieved.shape != (3,)
+        or not np.all(np.isfinite(target))
+        or not np.all(np.isfinite(achieved))
+    ):
+        raise ValueError("target and achieved positions must be finite 3D vectors")
+
+    if float(gripper_command) > 0.0 and desired_goal_position_world is not None:
+        desired = np.asarray(desired_goal_position_world, dtype=float)
+        if desired.shape != (3,) or not np.all(np.isfinite(desired)):
+            raise ValueError("desired goal position must be a finite 3D vector")
+        return target - desired, "desired"
+
+    return target - achieved, "achieved"
+
+
+def _ur5e_gripper_position_action(
+    env: Any,
+    target_pad_midpoint_world: np.ndarray,
+    *,
+    gripper_command: float,
+    orientation_delta_world: np.ndarray | None = None,
+) -> np.ndarray:
+    """Build an action in the actual OSC grip_site frame, without Panda helpers."""
+    controller, _, site_name, grip_position, _ = _ur5e_controller_reference_pose(env)
+    diagnostics = gripper_fingerpad_frame_diagnostics(env, grip_position)
+    if str(diagnostics["grip_site_name"]) != site_name:
+        raise RuntimeError(
+            "adapter grip_site and UR5e OSC controller reference disagree: "
+            f"{diagnostics['grip_site_name']!r} != {site_name!r}"
+        )
+    pad_offset = (
+        np.asarray(diagnostics["fingerpad_midpoint_world"], dtype=float)
+        - grip_position
+    )
+    target_grip_position = (
+        np.asarray(target_pad_midpoint_world, dtype=float) - pad_offset
+    )
+    desired_goal_position = getattr(controller, "goal_pos", None)
+    position_delta, _osc_update_mode = _ur5e_position_delta_for_gripper_command(
+        target_grip_position,
+        grip_position,
+        desired_goal_position,
+        gripper_command=gripper_command,
+    )
+
+    action = np.zeros(int(env.action_dim), dtype=float)
+    if action.size != 7:
+        raise RuntimeError(
+            f"UR5e Lift expects a 7D OSC_POSE + Robotiq grip action, got {action.size}"
+        )
+    position_scale = np.abs(np.asarray(controller.output_max[:3], dtype=float))
+    orientation_scale = np.abs(np.asarray(controller.output_max[3:6], dtype=float))
+    if (
+        position_scale.shape != (3,)
+        or orientation_scale.shape != (3,)
+        or np.any(position_scale <= 1e-10)
+        or np.any(orientation_scale <= 1e-10)
+    ):
+        raise RuntimeError("UR5e OSC controller exposes invalid action output scales")
+    action[:3] = np.clip(
+        position_delta / position_scale,
+        controller.input_min[:3],
+        controller.input_max[:3],
+    )
+    if orientation_delta_world is not None:
+        rotation_vector = np.asarray(orientation_delta_world, dtype=float)
+        if rotation_vector.shape != (3,) or not np.all(np.isfinite(rotation_vector)):
+            raise ValueError("orientation_delta_world must be a finite 3D rotation vector")
+        action[3:6] = np.clip(
+            rotation_vector / orientation_scale,
+            controller.input_min[3:6],
+            controller.input_max[3:6],
+        )
+    action[6] = float(gripper_command)
+    low, high = env.action_spec
+    return np.clip(action, low, high)
+
+
+def _ur5e_gripper_orientation_action(
+    env: Any,
+    orientation_delta_world: np.ndarray,
+    *,
+    gripper_command: float,
+) -> np.ndarray:
+    """Issue an orientation-only OSC increment while holding the current position goal."""
+    controller, _, _, _, _ = _ur5e_controller_reference_pose(env)
+    rotation_vector = np.asarray(orientation_delta_world, dtype=float)
+    if rotation_vector.shape != (3,) or not np.all(np.isfinite(rotation_vector)):
+        raise ValueError("orientation_delta_world must be a finite 3D rotation vector")
+    scale = np.abs(np.asarray(controller.output_max[3:6], dtype=float))
+    if scale.shape != (3,) or np.any(scale <= 1e-10):
+        raise RuntimeError("UR5e OSC orientation output scale is invalid")
+    action = np.zeros(int(env.action_dim), dtype=float)
+    if action.size != 7:
+        raise RuntimeError("UR5e Lift expects a 7D OSC_POSE + Robotiq grip action")
+    action[3:6] = np.clip(
+        rotation_vector / scale,
+        controller.input_min[3:6],
+        controller.input_max[3:6],
+    )
+    action[6] = float(gripper_command)
+    low, high = env.action_spec
+    return np.clip(action, low, high)
+
+
+def _ur5e_gripper_action_slice(env: Any, action: Any) -> np.ndarray:
+    """Extract the normalized Robotiq input using the live composite split."""
+    composite = env.robots[0].composite_controller
+    split = composite._action_split_indexes.get("right_gripper")
+    if split is None or len(split) != 2:
+        raise RuntimeError("composite controller has no right_gripper action slice")
+    start, end = int(split[0]), int(split[1])
+    action_vector = np.asarray(action, dtype=float)
+    if (
+        action_vector.ndim != 1
+        or start < 0
+        or end <= start
+        or end > action_vector.size
+        or end - start != 1
+        or not np.all(np.isfinite(action_vector))
+    ):
+        raise ValueError("UR5e action must contain one finite normalized right_gripper input")
+    return action_vector[start:end].copy()
+
+
+def _ur5e_gripper_motion_telemetry(
+    env: Any,
+    *,
+    stage: str,
+    commanded_action: Any | None = None,
+) -> dict[str, Any]:
+    """Capture normalized input through SimpleGrip output and MuJoCo joint state."""
+    robot = env.robots[0]
+    gripper = robot.gripper["right"] if isinstance(robot.gripper, dict) else robot.gripper
+    composite = robot.composite_controller
+    gripper_controller = composite.part_controllers.get("right_gripper")
+    model = env.sim.model._model
+    data = env.sim.data._data
+
+    split = composite._action_split_indexes.get("right_gripper")
+    if split is None:
+        raise RuntimeError("composite controller has no right_gripper action slice")
+    normalized_input = (
+        _ur5e_gripper_action_slice(env, commanded_action).tolist()
+        if commanded_action is not None else None
+    )
+
+    actuator_records = []
+    for actuator_id in range(int(model.nu)):
+        actuator_name = str(model.actuator(actuator_id).name)
+        if "finger_" not in actuator_name.lower():
+            continue
+        joint_id = int(model.actuator_trnid[actuator_id, 0])
+        joint_name = None
+        actual_qpos = None
+        target_error = None
+        if 0 <= joint_id < int(model.njnt):
+            joint_name = str(model.joint(joint_id).name)
+            qpos_address = int(model.jnt_qposadr[joint_id])
+            actual_qpos = float(data.qpos[qpos_address])
+            target_error = float(data.ctrl[actuator_id]) - actual_qpos
+        actuator_records.append({
+            "actuator_id": int(actuator_id),
+            "name": actuator_name,
+            "transmission_joint_name": joint_name,
+            "data_ctrl_target": float(data.ctrl[actuator_id]),
+            "actual_joint_qpos": actual_qpos,
+            "target_minus_qpos": target_error,
+            "actuator_force": float(data.actuator_force[actuator_id]),
+        })
+
+    joint_records = []
+    for joint_id in range(int(model.njnt)):
+        joint_name = str(model.joint(joint_id).name)
+        if "finger" not in joint_name.lower() and "knuckle" not in joint_name.lower():
+            continue
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        qvel_address = int(model.jnt_dofadr[joint_id])
+        joint_records.append({
+            "name": joint_name,
+            "qpos": float(data.qpos[qpos_address]),
+            "qvel": float(data.qvel[qvel_address]),
+            "qpos_range": np.asarray(model.jnt_range[joint_id], dtype=float).tolist(),
+        })
+
+    geometry = gripper_fingerpad_frame_diagnostics(env)
+    left = np.asarray(geometry["left_fingerpad_position_world"], dtype=float)
+    right = np.asarray(geometry["right_fingerpad_position_world"], dtype=float)
+    cube_body_id = int(env.cube_body_id)
+    cube_geom_records = []
+    for geom_id in range(int(model.ngeom)):
+        if int(model.geom_bodyid[geom_id]) != cube_body_id:
+            continue
+        cube_geom_records.append({
+            "name": str(model.geom(geom_id).name),
+            "position_world": np.asarray(data.geom_xpos[geom_id], dtype=float).tolist(),
+            "size_local": np.asarray(model.geom_size[geom_id], dtype=float).tolist(),
+            "rotation_world": np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3).tolist(),
+        })
+
+    def optional_array(value: Any) -> list[float] | None:
+        return None if value is None else np.asarray(value, dtype=float).tolist()
+
+    return {
+        "stage": str(stage),
+        "commanded_normalized_gripper_input": normalized_input,
+        "composite_gripper_action_slice": [int(split[0]), int(split[1])],
+        "gripper_current_action_after_formatting": optional_array(
+            getattr(gripper, "current_action", None)
+        ),
+        "gripper_format_action_speed": (
+            float(gripper.speed) if hasattr(gripper, "speed") else None
+        ),
+        "simple_grip_controller_name": (
+            type(gripper_controller).__name__ if gripper_controller is not None else None
+        ),
+        "simple_grip_goal_qvel": optional_array(
+            getattr(gripper_controller, "goal_qvel", None)
+        ),
+        "simple_grip_controller_output": optional_array(
+            getattr(gripper_controller, "vels", None)
+        ),
+        "simple_grip_actuator_min": optional_array(
+            getattr(gripper_controller, "actuator_min", None)
+        ),
+        "simple_grip_actuator_max": optional_array(
+            getattr(gripper_controller, "actuator_max", None)
+        ),
+        "gripper_actuators": actuator_records,
+        "gripper_joints": joint_records,
+        "cube_collision_geoms": cube_geom_records,
+        "fingerpad_center_separation_m": float(np.linalg.norm(right - left)),
+        "fingerpad_opening_axis_world": np.asarray(
+            geometry["fingerpad_opening_axis_world"], dtype=float
+        ).tolist(),
+        "simulation_only": True,
+        "actuation_authorized": False,
+    }
+
+
+def _ur5e_gripper_actuator_target_error(env: Any) -> float:
+    """Return max Robotiq position-actuator target error in joint radians."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    errors = []
+    for actuator_id in range(int(model.nu)):
+        name = str(model.actuator(actuator_id).name).lower()
+        if not (name.endswith("finger_1") or name.endswith("finger_2")):
+            continue
+        joint_id = int(model.actuator_trnid[actuator_id, 0])
+        if joint_id < 0:
+            continue
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        target_position = float(data.ctrl[actuator_id])
+        actual_position = float(data.qpos[qpos_address])
+        errors.append(abs(target_position - actual_position))
+    if len(errors) != 2:
+        raise RuntimeError(
+            f"expected two Robotiq85 finger position actuators, found {len(errors)}"
+        )
+    return float(max(errors))
+
+
+def _ur5e_fingerpad_cube_contacts(
+    env: Any,
+    cube_body_id: int,
+) -> dict[str, Any]:
+    """Count native MuJoCo contacts between each Robotiq85 pad and the cube."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    counts = {"left": 0, "right": 0}
+    pairs: list[dict[str, str]] = []
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom_1 = int(contact.geom1)
+        geom_2 = int(contact.geom2)
+        body_1 = int(model.geom_bodyid[geom_1])
+        body_2 = int(model.geom_bodyid[geom_2])
+        if body_1 != int(cube_body_id) and body_2 != int(cube_body_id):
+            continue
+        other_id = geom_2 if body_1 == int(cube_body_id) else geom_1
+        other_name = str(model.geom(other_id).name).lower()
+        side = (
+            "left" if "left_fingerpad" in other_name or "finger1_pad" in other_name
+            else "right" if "right_fingerpad" in other_name or "finger2_pad" in other_name
+            else None
+        )
+        if side is None:
+            continue
+        cube_geom_id = geom_1 if body_1 == int(cube_body_id) else geom_2
+        counts[side] += 1
+        pairs.append({
+            "cube_geom": str(model.geom(cube_geom_id).name),
+            "fingerpad_geom": str(model.geom(other_id).name),
+        })
+    return {
+        "left_fingerpad_contact_count": int(counts["left"]),
+        "right_fingerpad_contact_count": int(counts["right"]),
+        "both_fingerpads_contacting_cube": bool(
+            counts["left"] > 0 and counts["right"] > 0
+        ),
+        "fingerpad_cube_contact_pairs": pairs,
+    }
+
+
+def _ur5e_all_cube_contact_pairs(env: Any, cube_body_id: int) -> list[dict[str, str]]:
+    """Report every native MuJoCo collision pair involving the Lift cube."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    records = []
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom_1 = int(contact.geom1)
+        geom_2 = int(contact.geom2)
+        body_1 = int(model.geom_bodyid[geom_1])
+        body_2 = int(model.geom_bodyid[geom_2])
+        if body_1 != int(cube_body_id) and body_2 != int(cube_body_id):
+            continue
+        records.append({
+            "cube_geom": str(model.geom(
+                geom_1 if body_1 == int(cube_body_id) else geom_2
+            ).name),
+            "other_geom": str(model.geom(
+                geom_2 if body_1 == int(cube_body_id) else geom_1
+            ).name),
+        })
+    return records
+
+
+def _ur5e_close_geometry_snapshot(env: Any, cube_body_id: int) -> dict[str, Any]:
+    """Capture the evolving pad/cube pose during the Robotiq close motion."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    geometry = gripper_fingerpad_frame_diagnostics(env)
+    cube_position = np.asarray(data.xpos[int(cube_body_id)], dtype=float).copy()
+    left_position = np.asarray(
+        geometry["left_fingerpad_position_world"], dtype=float
+    )
+    right_position = np.asarray(
+        geometry["right_fingerpad_position_world"], dtype=float
+    )
+    left_rotation = np.asarray(
+        geometry["left_fingerpad_rotation_world"], dtype=float
+    ).reshape(3, 3)
+    right_rotation = np.asarray(
+        geometry["right_fingerpad_rotation_world"], dtype=float
+    ).reshape(3, 3)
+    left_size = np.asarray(geometry["left_fingerpad_size_local"], dtype=float)
+    right_size = np.asarray(geometry["right_fingerpad_size_local"], dtype=float)
+    cube_geom_id = next(
+        (
+            index for index in range(int(model.ngeom))
+            if int(model.geom_bodyid[index]) == int(cube_body_id)
+            and "vis" not in str(model.geom(index).name).lower()
+        ),
+        None,
+    )
+    if cube_geom_id is None:
+        raise RuntimeError("cube collision geom missing during UR5e close")
+    cube_rotation = np.asarray(data.geom_xmat[cube_geom_id], dtype=float).reshape(3, 3)
+    cube_size = np.asarray(model.geom_size[cube_geom_id], dtype=float)
+    opening = np.asarray(geometry["fingerpad_opening_axis_world"], dtype=float)
+    opening = opening / max(float(np.linalg.norm(opening)), 1e-12)
+    cube_half_extent_along_opening = float(sum(
+        abs(float(np.dot(cube_rotation[:, index], opening))) * float(cube_size[index])
+        for index in range(3)
+    ))
+
+    def geom_half_extent(rotation: np.ndarray, size: np.ndarray) -> float:
+        return float(sum(
+            abs(float(np.dot(rotation[:, index], opening))) * float(size[index])
+            for index in range(3)
+        ))
+
+    pad_left_half_extent = geom_half_extent(left_rotation, left_size)
+    pad_right_half_extent = geom_half_extent(right_rotation, right_size)
+    center_gap = float(np.linalg.norm(right_position - left_position))
+    return {
+        "cube_position_world": cube_position.tolist(),
+        "cube_geom_name": str(model.geom(cube_geom_id).name),
+        "cube_geom_size_local": cube_size.tolist(),
+        "cube_half_extent_along_opening_axis_m": cube_half_extent_along_opening,
+        "left_pad_position_world": left_position.tolist(),
+        "right_pad_position_world": right_position.tolist(),
+        "left_pad_rotation_world": left_rotation.tolist(),
+        "right_pad_rotation_world": right_rotation.tolist(),
+        "pad_opening_axis_world": opening.tolist(),
+        "pad_extension_axis_world": np.asarray(
+            geometry["fingerpad_extension_axis_world"], dtype=float
+        ).tolist(),
+        "pad_frame_rotation_world": np.asarray(
+            geometry["fingerpad_frame_rotation_world"], dtype=float
+        ).tolist(),
+        "pad_center_separation_m": center_gap,
+        "left_pad_half_extent_along_opening_axis_m": pad_left_half_extent,
+        "right_pad_half_extent_along_opening_axis_m": pad_right_half_extent,
+        "estimated_signed_clearance_m": (
+            center_gap
+            - cube_half_extent_along_opening * 2.0
+            - pad_left_half_extent
+            - pad_right_half_extent
+        ),
+        "all_cube_contact_pairs": _ur5e_all_cube_contact_pairs(env, cube_body_id),
+    }
+
+
+def _ur5e_grasp_predicate(env: Any) -> bool:
+    """Use robosuite's own Robotiq fingerpad-group grasp predicate."""
+    return bool(
+        env._check_grasp(
+            gripper=env.robots[0].gripper,
+            object_geoms=env.cube,
+        )
+    )
+
+
+def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
+    """Qualify UR5e / Robotiq85 grasp acquisition without running a lift.
+
+    Baseline and Fure use identical seeded geometry and the same acquisition
+    routine. This validates the grasp prerequisite only, not payload recovery.
+    """
+    method_name = "Fure" if method in {"Fure", "Duna"} else method
+    if method_name not in {"Baseline", "Fure"}:
+        raise ValueError("UR5e grasp qualification method must be Baseline or Fure")
+
+    env = _make_env("UR5e", int(seed))
+    try:
+        observation = env.reset()
+        cube_body_id = int(env.cube_body_id)
+        initial_cube_position = np.asarray(observation["cube_pos"], dtype=float).copy()
+        plan = gripper_top_down_alignment_plan(env, cube_body_id)
+        initial_controller, _, initial_site_name, initial_site_position, initial_site_rotation = (
+            _ur5e_controller_reference_pose(env)
+        )
+        if initial_site_name != str(plan["grip_site_name"]):
+            raise RuntimeError(
+                f"grasp plan site {plan['grip_site_name']!r} differs from OSC site {initial_site_name!r}"
+            )
+        initial_pad_midpoint = np.asarray(plan["fingerpad_midpoint_world"], dtype=float).copy()
+        initial_gripper_telemetry = _ur5e_gripper_motion_telemetry(
+            env, stage="reset"
+        )
+        target_pad_frame = np.asarray(plan["target_pad_frame_rotation_world"], dtype=float)
+        controller = initial_controller
+        if not hasattr(controller, "set_goal_update_mode"):
+            raise RuntimeError("UR5e OSC controller does not support desired-goal updates")
+        controller.set_goal_update_mode("desired")
+
+        # Set the target orientation once. Follow-up zero-rotation commands keep
+        # the same desired goal while the OSC controller tracks it.
+        alignment_delta = np.asarray(
+            plan["current_to_target_grip_rotation_vector_world"], dtype=float
+        )
+        alignment_steps = 0
+        if float(np.linalg.norm(alignment_delta)) > UR5E_ALIGNMENT_TOLERANCE_RAD:
+            action = _ur5e_gripper_orientation_action(
+                env,
+                alignment_delta,
+                gripper_command=GRIPPER_OPEN_COMMAND,
+            )
+            observation = env.step(action)[0]
+            alignment_steps = 1
+
+        achieved_alignment_error = float("inf")
+        alignment_tracking_error = float("inf")
+        for _ in range(UR5E_ALIGNMENT_MAX_STEPS):
+            controller, _, _, _, live_site_rotation = _ur5e_controller_reference_pose(env)
+            live_geometry = gripper_fingerpad_frame_diagnostics(env)
+            live_pad_frame = np.asarray(
+                live_geometry["fingerpad_frame_rotation_world"], dtype=float
+            )
+            frame_error_matrix = target_pad_frame @ live_pad_frame.T
+            achieved_alignment_error = float(np.arccos(np.clip(
+                (np.trace(frame_error_matrix) - 1.0) * 0.5, -1.0, 1.0
+            )))
+            goal_matrix = np.asarray(controller.goal_ori, dtype=float)
+            goal_error_matrix = goal_matrix @ live_site_rotation.T
+            alignment_tracking_error = float(np.arccos(np.clip(
+                (np.trace(goal_error_matrix) - 1.0) * 0.5, -1.0, 1.0
+            )))
+            if achieved_alignment_error <= UR5E_ALIGNMENT_TOLERANCE_RAD:
+                break
+            action = _ur5e_gripper_orientation_action(
+                env,
+                np.zeros(3, dtype=float),
+                gripper_command=GRIPPER_OPEN_COMMAND,
+            )
+            observation = env.step(action)[0]
+            alignment_steps += 1
+
+        # Position corrections below are recomputed from achieved pose; in
+        # achieved mode each delta targets the measured absolute waypoint
+        # rather than accumulating onto an older desired position.
+        controller.set_goal_update_mode("achieved")
+        # Recompute the approach/descent targets after orientation tracking,
+        # using the live table, cube collision geom, and both live pad boxes.
+        waypoint_plan = gripper_top_down_alignment_plan(env, cube_body_id)
+        cube_center = np.asarray(waypoint_plan["cube_geom_position_world"], dtype=float)
+        approach_pad_midpoint = np.asarray(
+            waypoint_plan["approach_pad_midpoint_world"], dtype=float
+        )
+        descend_pad_midpoint = np.asarray(
+            waypoint_plan["descend_pad_midpoint_world"], dtype=float
+        )
+        cube_size = np.asarray(waypoint_plan["cube_geom_size_local"], dtype=float)
+        position_tolerance = max(1e-4, 0.05 * float(np.min(cube_size)))
+
+        def move_pad_midpoint(
+            target: np.ndarray,
+            *,
+            command: float,
+            max_steps: int,
+        ) -> tuple[int, float]:
+            steps = 0
+            error = float("inf")
+            for _ in range(max_steps):
+                _, _, _, grip_position, _ = _ur5e_controller_reference_pose(env)
+                geometry = gripper_fingerpad_frame_diagnostics(env, grip_position)
+                current_center = np.asarray(
+                    geometry["fingerpad_midpoint_world"], dtype=float
+                )
+                error = float(np.linalg.norm(np.asarray(target, dtype=float) - current_center))
+                if error <= position_tolerance:
+                    break
+                action = _ur5e_gripper_position_action(
+                    env,
+                    np.asarray(target, dtype=float),
+                    gripper_command=command,
+                    orientation_delta_world=np.zeros(3, dtype=float),
+                )
+                env.step(action)
+                steps += 1
+            return steps, error
+
+        approach_steps, approach_error = move_pad_midpoint(
+            approach_pad_midpoint,
+            command=GRIPPER_OPEN_COMMAND,
+            max_steps=UR5E_APPROACH_MAX_STEPS,
+        )
+        descend_steps, descend_error = move_pad_midpoint(
+            descend_pad_midpoint,
+            command=GRIPPER_OPEN_COMMAND,
+            max_steps=UR5E_DESCEND_MAX_STEPS,
+        )
+
+        pre_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(
+            env, stage="before_close"
+        )
+        close_steps = 0
+        close_trace: list[dict[str, Any]] = []
+        close_first_step_telemetry: dict[str, Any] | None = None
+        last_close_action: np.ndarray | None = None
+        control_frequency_hz = float(getattr(env, "control_freq", 20.0))
+        if not np.isfinite(control_frequency_hz) or control_frequency_hz <= 0:
+            raise RuntimeError("UR5e Lift environment exposed an invalid control frequency")
+        close_step_limit = int(np.ceil(
+            UR5E_GRIPPER_CLOSE_TIMEOUT_S * control_frequency_hz
+        ))
+        contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
+        grasp_predicate = _ur5e_grasp_predicate(env)
+        close_actuator_target_error = _ur5e_gripper_actuator_target_error(env)
+        for _ in range(close_step_limit):
+            if contact_state["both_fingerpads_contacting_cube"] and grasp_predicate:
+                break
+            if (
+                close_steps > 0
+                and close_actuator_target_error <= UR5E_GRIPPER_POSITION_TOLERANCE_RAD
+            ):
+                break
+            action = _ur5e_gripper_position_action(
+                env,
+                cube_center,
+                gripper_command=GRIPPER_CLOSE_COMMAND,
+                orientation_delta_world=np.zeros(3, dtype=float),
+            )
+            observation = env.step(action)[0]
+            close_steps += 1
+            last_close_action = np.asarray(action, dtype=float).copy()
+            if close_steps == 1:
+                close_first_step_telemetry = _ur5e_gripper_motion_telemetry(
+                    env, stage="first_close_step", commanded_action=last_close_action
+                )
+            contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
+            grasp_predicate = _ur5e_grasp_predicate(env)
+            close_actuator_target_error = _ur5e_gripper_actuator_target_error(env)
+            if (
+                close_steps == 1
+                or close_steps % 5 == 0
+                or contact_state["both_fingerpads_contacting_cube"]
+                or close_actuator_target_error <= UR5E_GRIPPER_POSITION_TOLERANCE_RAD
+            ):
+                snapshot = _ur5e_close_geometry_snapshot(env, cube_body_id)
+                snapshot["step"] = close_steps
+                snapshot["actuator_target_error_rad"] = close_actuator_target_error
+                snapshot["robosuite_grasp_predicate"] = bool(grasp_predicate)
+                close_trace.append(snapshot)
+
+        post_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(
+            env, stage="terminal_close_step", commanded_action=last_close_action
+        )
+        _, _, final_site_name, final_site_position, final_site_rotation = (
+            _ur5e_controller_reference_pose(env)
+        )
+        final_geometry = gripper_fingerpad_frame_diagnostics(env, final_site_position)
+        final_cube_position = np.asarray(observation["cube_pos"], dtype=float)
+        grasp_acquired = bool(
+            contact_state["both_fingerpads_contacting_cube"] and grasp_predicate
+        )
+        return {
+            "robot": "UR5e",
+            "gripper": "Robotiq85",
+            "method": method_name,
+            "seed": int(seed),
+            "validation_scope": "matched grasp-acquisition only; no payload shift or lift",
+            "grasp_acquired": grasp_acquired,
+            "robosuite_grasp_predicate": bool(grasp_predicate),
+            **contact_state,
+            "initial_cube_position_m": initial_cube_position.tolist(),
+            "final_cube_position_m": final_cube_position.tolist(),
+            "initial_grip_site_name": initial_site_name,
+            "final_grip_site_name": final_site_name,
+            "initial_grip_site_position_m": initial_site_position.tolist(),
+            "final_grip_site_position_m": final_site_position.tolist(),
+            "initial_grip_site_rotation_world": initial_site_rotation.tolist(),
+            "final_grip_site_rotation_world": final_site_rotation.tolist(),
+            "initial_pad_midpoint_world": initial_pad_midpoint.tolist(),
+            "final_pad_midpoint_world": np.asarray(
+                final_geometry["fingerpad_midpoint_world"], dtype=float
+            ).tolist(),
+            "top_down_plan": {
+                "table_geom_name": plan["table_geom_name"],
+                "cube_geom_name": plan["cube_geom_name"],
+                "support_normal_world": plan["support_normal_world"].tolist(),
+                "target_opening_axis_world": plan["target_opening_axis_world"].tolist(),
+                "target_extension_axis_world": plan["target_extension_axis_world"].tolist(),
+                "selected_cube_local_axis_index": plan["selected_cube_local_axis_index"],
+                "cube_axis_alignment_abs_dot": plan["cube_axis_alignment_abs_dot"],
+                "orientation_correction_angle_rad": plan[
+                    "current_to_target_grip_rotation_angle_rad"
+                ],
+            },
+            "alignment_steps": alignment_steps,
+            "achieved_pad_alignment_error_rad": achieved_alignment_error,
+            "osc_goal_tracking_error_rad": alignment_tracking_error,
+            "approach_steps": approach_steps,
+            "approach_position_error_m": approach_error,
+            "descend_steps": descend_steps,
+            "descend_position_error_m": descend_error,
+            "close_steps": close_steps,
+            "close_step_limit": close_step_limit,
+            "close_timeout_s": UR5E_GRIPPER_CLOSE_TIMEOUT_S,
+            "close_actuator_target_error_rad": close_actuator_target_error,
+            "close_trajectory_diagnostics": close_trace,
+            "gripper_motion_telemetry": {
+                "reset": initial_gripper_telemetry,
+                "before_close": pre_close_gripper_telemetry,
+                "first_close_step": close_first_step_telemetry,
+                "after_close": post_close_gripper_telemetry,
+                "close_pipeline_checkpoints": {
+                    "reset": initial_gripper_telemetry,
+                    "first_close_step": close_first_step_telemetry,
+                    "terminal_close_step": post_close_gripper_telemetry,
+                },
+            },
+            "grasp_waypoints": {
+                "approach_pad_midpoint_world": approach_pad_midpoint.tolist(),
+                "descend_pad_midpoint_world": descend_pad_midpoint.tolist(),
+                "target_left_pad_center_world": waypoint_plan["target_left_pad_center_world"].tolist(),
+                "target_right_pad_center_world": waypoint_plan["target_right_pad_center_world"].tolist(),
+                "target_pad_center_separation_m": waypoint_plan["target_pad_center_separation_m"],
+                "cube_bottom_gap_m": waypoint_plan["cube_bottom_gap_m"],
+                "pad_support_clearance_m": waypoint_plan["pad_support_clearance_m"],
+            },
+            "position_tolerance_m": position_tolerance,
+            "simulation_only": True,
+            "actuation_authorized": False,
+        }
+    finally:
+        env.close()
+
+
+def run_ur5e_grasp_validation(
+    seeds: tuple[int, ...] = DEFAULT_SEEDS,
+) -> dict[str, Any]:
+    """Run matched Baseline/Fure UR5e Robotiq85 grasp-acquisition trials."""
+    selected_seeds = tuple(int(seed) for seed in seeds)
+    if not selected_seeds or len(set(selected_seeds)) != len(selected_seeds):
+        raise ValueError("UR5e validation seeds must be non-empty and unique")
+    rows: list[dict[str, Any]] = []
+    for seed in selected_seeds:
+        baseline = run_ur5e_grasp_trial("Baseline", seed)
+        fure = run_ur5e_grasp_trial("Fure", seed)
+        if not np.allclose(
+            baseline["initial_cube_position_m"],
+            fure["initial_cube_position_m"],
+            rtol=0.0,
+            atol=1e-8,
+        ):
+            raise AssertionError(f"unmatched UR5e cube reset pose for seed {seed}")
+        if not np.allclose(
+            baseline["initial_grip_site_position_m"],
+            fure["initial_grip_site_position_m"],
+            rtol=0.0,
+            atol=1e-8,
+        ):
+            raise AssertionError(f"unmatched UR5e grip_site reset pose for seed {seed}")
+        rows.extend((baseline, fure))
+
+    aggregates = []
+    for method in ("Baseline", "Fure"):
+        method_rows = [row for row in rows if row["method"] == method]
+        successes = sum(bool(row["grasp_acquired"]) for row in method_rows)
+        aggregates.append({
+            "robot": "UR5e",
+            "gripper": "Robotiq85",
+            "method": method,
+            "successful_grasps": int(successes),
+            "trials": len(method_rows),
+            "grasp_success_rate": successes / len(method_rows),
+            "both_fingerpad_contact_trials": sum(
+                bool(row["both_fingerpads_contacting_cube"]) for row in method_rows
+            ),
+            "robosuite_predicate_trials": sum(
+                bool(row["robosuite_grasp_predicate"]) for row in method_rows
+            ),
+        })
+    return {
+        "benchmark": "Fure UR5e Robotiq85 geometry-derived grasp acquisition validation",
+        "schema_version": 1,
+        "configuration": {
+            "robot": "UR5e",
+            "gripper": "Robotiq85",
+            "seeds": list(selected_seeds),
+            "methods": {
+                "Baseline": "geometry-derived top-down pose and fixed grasp-acquisition sequence",
+                "Fure": "same matched geometry-derived grasp-acquisition prerequisite; no payload adaptation is exercised in this validation",
+            },
+            "control_frequency_hz": 20,
+            "grasp_gate": "both Robotiq fingerpad-to-cube collision contacts AND robosuite _check_grasp predicate",
+            "actuation_authorized": False,
+            "simulation_only": True,
+        },
+        "trials": rows,
+        "aggregates": aggregates,
+        "interpretation_limits": [
+            "This validates UR5e / Robotiq85 grasp acquisition only; it does not validate payload-shift recovery, lifting, set-down, or full two-embodiment transfer.",
+            "Baseline and Fure intentionally use the same acquisition geometry and sequence so the grasp prerequisite is measured independently of recovery-policy behavior.",
+            "All evidence is from robosuite / MuJoCo simulation; no physical robot is connected.",
+            "No physical actuation is authorized; actuation_authorized remains false for all trials.",
+        ],
+        "actuation_authorized": False,
+        "simulation_only": True,
+    }
+
 def run_benchmark(
     trials_per_case: int = 3,
     *,
@@ -1939,10 +2757,19 @@ def main() -> None:
     parser.add_argument("--trials-per-case", type=int, default=3)
     parser.add_argument("--force-cap-n", type=float, default=GRIPPER_FORCE_CAP_N)
     parser.add_argument("--calibration-and-evaluation", action="store_true")
+    parser.add_argument(
+        "--ur5e-grasp-validation",
+        action="store_true",
+        help="run paired simulation-only UR5e / Robotiq85 grasp-acquisition qualification",
+    )
     parser.add_argument("--output", type=Path, default=Path("artifacts/manipulation_showdown.json"))
     args = parser.parse_args()
 
-    if args.calibration_and_evaluation:
+    if args.ur5e_grasp_validation:
+        result = run_ur5e_grasp_validation()
+        trial_count = len(result["trials"])
+        aggregates = result["aggregates"]
+    elif args.calibration_and_evaluation:
         result = run_calibration_and_evaluation()
         calibration_count = sum(
             len(candidate["trials"]) for candidate in result["calibration"]["candidate_results"]
