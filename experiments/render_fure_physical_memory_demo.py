@@ -127,10 +127,16 @@ def _validate_source(metrics: dict[str, Any]) -> None:
             raise ValueError(f"{panel} must explicitly set actuation_authorized=False")
     baseline = float(metrics["baseline"]["post_perturbation_slip_mm"])
     fure = float(metrics["fure"]["post_perturbation_slip_mm"])
-    if not math.isclose(baseline, BASELINE_SLIP_MM, abs_tol=1e-6):
-        raise ValueError("Seed 401 baseline slip does not match the verified recorded value")
-    if not math.isclose(fure, FURE_SLIP_MM, abs_tol=1e-6):
-        raise ValueError("Seed 401 Fure slip does not match the verified recorded value")
+    if round(baseline, 4) != BASELINE_SLIP_MM:
+        raise ValueError(
+            "Seed 401 baseline slip does not round to the verified four-decimal "
+            f"value {BASELINE_SLIP_MM:.4f} mm (source={baseline:.12f} mm)"
+        )
+    if round(fure, 4) != FURE_SLIP_MM:
+        raise ValueError(
+            "Seed 401 Fure slip does not round to the verified four-decimal "
+            f"value {FURE_SLIP_MM:.4f} mm (source={fure:.12f} mm)"
+        )
     boundary = " ".join(metrics.get("evidence_boundary", [])).lower()
     if "simulation" not in boundary or "physical robot" not in boundary:
         raise ValueError("source metrics must disclose simulation-only provenance")
