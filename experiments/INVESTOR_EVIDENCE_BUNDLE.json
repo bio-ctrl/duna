@@ -1,9 +1,9 @@
 {
   "bundle": "Fure offline research evidence bundle",
   "bundle_schema_version": 1,
-  "source_commit_hash": "170f2b37ce5ab86694f56c08b9e4accd31228833",
+  "source_commit_hash": "fdbf67014411e4f6659d3286bf658c1edcc4ebeb",
   "verification_scope": "deterministic synthetic offline CSV fixtures",
-  "verification_status": "CI_PENDING_FOR_SOURCE_COMMIT_170f2b37",
+  "verification_status": "CI_PASS",
   "verified_metrics": {
     "offline_fixture_checks": {
       "session_a_establishes_v1_current": true,
@@ -107,5 +107,16 @@
     "No physical transfer between Panda, UR5e, and SO-101 has been demonstrated.",
     "No physical performance, safety certification, OEM validation, or customer endorsement is claimed.",
     "These metrics are not investment returns, audited financial data, or a financing representation."
-  ]
+  ],
+  "ci_run": {
+    "id": 50369567341,
+    "url": "https://github.com/bio-ctrl/fure-robotics/actions/runs/50369567341",
+    "conclusion": "success",
+    "source_head_sha": "fdbf67014411e4f6659d3286bf658c1edcc4ebeb",
+    "workflow_merge_sha": "a6ef13a93e38abeaac895a7faa41d4b9503487e3",
+    "core_pytest": "87 passed in 1.14s",
+    "robotics_environment_pytest": "87 passed in 1.33s",
+    "compileall": "PASS",
+    "ruff": "PASS"
+  }
 }

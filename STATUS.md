@@ -705,3 +705,25 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - **Superseded review cleanup:** closed [PR #2](https://github.com/bio-ctrl/fure-robotics/pull/2) and [PR #3](https://github.com/bio-ctrl/fure-robotics/pull/3), adding explanatory comments that their earlier work was superseded/consolidated through the later implementation and PR #5. These PRs were closed, not merged by this housekeeping action.
 - **PR #7:** left open and in draft state, unchanged.
 - **Merge state:** PR #8 remains open for owner review/merge. PR #6 is already merged. No other branch or repository was changed in this housekeeping step.
+
+### 2026-12-18 — CROSS-EMBODIMENT OFFLINE SDK, TRANSFER BENCHMARK, AND OEM EVIDENCE TOOLING VERIFIED
+
+- **Branch / review:** implemented on `feat/cross-arm-offline-sdk`; opened [PR #9 — Add cross-embodiment offline telemetry SDK and evidence tooling](https://github.com/bio-ctrl/fure-robotics/pull/9) targeting `main`. The tested source head was `fdbf67014411e4f6659d3286bf658c1edcc4ebeb`. PR #9 remains open for review; no merge is claimed.
+- **New ingestion adapter:** added `fure/adapters/offline_telemetry_ingest.py` and `tests/test_offline_telemetry_ingest.py`. The pure-Python normalizer accepts local CSV/JSON records using explicit Fure export profiles for Franka Panda, UR5e, and LeRobot SO-101, then emits immutable `OfflineTelemetryFrame` records with canonical timestamps, embodiment, object ID, force magnitudes, metre-based EEF position, and contact state.
+- **Fail-closed schema validation:** missing or unexpected columns, malformed booleans, non-finite values, negative force magnitudes, non-monotonic timestamps, and nested command/actuation-like field names are rejected. Every frame and adapter module fixes `offline_analysis_only=True` and `actuation_authorized=False`. The profiles are Fure export contracts, not native vendor SDK schemas.
+- **Cross-arm benchmark:** added `experiments/cross_arm_offline_transfer.py`, `tests/test_cross_arm_offline_transfer.py`, and deterministic CSV fixtures under `experiments/data/cross_arm/`:
+  - Session A — synthetic Panda fixture: mean normal-force signature **10.000 N**; establishes `v1 CURRENT`.
+  - Session B — synthetic SO-101 fixture: mean **10.024 N**; reuses `v1` with **0 false-stale alarms**.
+  - Session C — synthetic UR5e changed-condition fixture: mean **15.000 N** (+50% versus Session A) and tangential/normal proxy **0.120** versus **0.250**; residual check marks `v1 STALE`, bounded evidence is accepted, and `v2 CURRENT` is appended.
+  - High-noise Session C: change is detected, evidence quality fails the configured sample-spread bound, and the result remains `INSUFFICIENT_EVIDENCE` with `HUMAN_REVIEW_REQUIRED`; no `v2` is created.
+- **OEM/lab documentation and evidence bundle:** added `docs/OEM_INTEGRATION_GUIDE.md`, `experiments/generate_investor_evidence_bundle.py`, `experiments/INVESTOR_EVIDENCE_BUNDLE.json`, and `tests/test_investor_evidence_bundle.py`. Updated `README.md`, `fure/adapters/__init__.py`, and `.github/workflows/tests.yml` to document the offline-only scope and run the transfer/high-noise fixtures plus bundle generation in CI.
+- **Fixture provenance limitation:** all four committed Panda/UR5e/SO-101 CSVs are deterministic synthetic acceptance fixtures, not physical robot recordings. The numeric transfer results establish expected software behavior on those fixtures only; they do not demonstrate physical cross-arm transfer, calibrated force sensing, hardware performance, an OEM evaluation, or a UT Dallas partnership.
+- **GitHub Actions verification:** [run 50369567341](https://github.com/bio-ctrl/fure-robotics/actions/runs/50369567341) completed with overall conclusion **SUCCESS** on source head `fdbf67014411e4f6659d3286bf658c1edcc4ebeb`. Both jobs concluded success.
+  - `python -m compileall -q fure experiments tests` — **PASS**, zero reported compilation errors.
+  - `ruff check fure experiments tests` — **PASS**, output `All checks passed!`.
+  - Full repository `pytest` — **87 passed in 1.14s**.
+  - Robotics-dependency environment `pytest -q` — **87 passed in 1.33s**.
+  - Standard and high-noise cross-arm offline benchmark CLI runs — **PASS**; investor evidence generator — **PASS, 4/4 fixture acceptance checks**.
+- **Uploaded CI artifacts:** [cross-arm offline evidence ZIP](https://github.com/bio-ctrl/fure-robotics/actions/runs/50369567341/artifacts/17259855252) and [repeated-session benchmark ZIP](https://github.com/bio-ctrl/fure-robotics/actions/runs/50369567341/artifacts/17258867160).
+- **Scope isolation:** no changes were made to PR #7 / `fix/ur5e-grasp-alignment` or `feat/lerobot-so101-adapter`. No live robot connection, ROS interface, network/serial transport, command publisher, motor driver, or actuation path was added.
+- **Next evidence gate:** obtain provenance-documented, previously recorded and appropriately de-identified lab CSV/JSON exports for each embodiment; validate the export mappings and sensor calibration offline before making any real-data transfer claim.
