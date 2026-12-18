@@ -76,7 +76,10 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
                 "refusing to use the inconsistent robot0_eef_quat body field"
             )
 
-        eef_position = np.asarray(observation["robot0_eef_pos"], dtype=float)
+        reset_eef_position = np.asarray(observation["robot0_eef_pos"], dtype=float).copy()
+        reset_eef_quat_body = np.asarray(observation["robot0_eef_quat"], dtype=float).copy()
+        reset_eef_quat_site = np.asarray(observation["robot0_eef_quat_site"], dtype=float).copy()
+        eef_position = reset_eef_position.copy()
         geometry = gripper_fingerpad_frame_diagnostics(env, eef_position)
         grip_site_name = str(geometry["grip_site_name"])
         grip_site_id = _site_id_by_name(env, grip_site_name)
@@ -198,9 +201,9 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
             "actuation_authorized": False,
             "reset_geometry": {
                 **geometry,
-                "robot0_eef_pos_world": eef_position,
-                "robot0_eef_quat_body_xyzw": observation.get("robot0_eef_quat"),
-                "robot0_eef_quat_site_xyzw": observation["robot0_eef_quat_site"],
+                "robot0_eef_pos_world": reset_eef_position,
+                "robot0_eef_quat_body_xyzw": reset_eef_quat_body,
+                "robot0_eef_quat_site_xyzw": reset_eef_quat_site,
                 "robot0_eef_quat_site_matrix_consistency_error_rad": _orientation_error(
                     site_rotation_direct, site_rotation_from_observation
                 ),
