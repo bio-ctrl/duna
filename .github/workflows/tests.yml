@@ -22,6 +22,25 @@ jobs:
       - name: Ruff import and undefined-name checks
         run: ruff check fure experiments tests
       - run: pytest
+      - name: Run cross-arm offline transfer fixtures
+        run: |
+          mkdir -p artifacts
+          python experiments/cross_arm_offline_transfer.py --output artifacts/cross_arm_offline_transfer.json
+          python experiments/cross_arm_offline_transfer.py --high-noise --output artifacts/cross_arm_offline_transfer_high_noise.json
+      - name: Generate offline investor evidence bundle
+        run: |
+          python experiments/generate_investor_evidence_bundle.py \
+            --output artifacts/INVESTOR_EVIDENCE_BUNDLE.json \
+            --commit-hash "${GITHUB_SHA}"
+      - name: Upload offline cross-arm evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: fure-cross-arm-offline-evidence
+          path: |
+            artifacts/cross_arm_offline_transfer.json
+            artifacts/cross_arm_offline_transfer_high_noise.json
+            artifacts/INVESTOR_EVIDENCE_BUNDLE.json
+          if-no-files-found: error
       - name: Run repeated-session MuJoCo benchmark
         run: python -m fure.benchmarks.repeated_session --trials 30 --output artifacts/repeated_session.json
       - name: Run high-noise sensitivity benchmark
