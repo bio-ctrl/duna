@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+
+# The pytest console entry point may omit the repository root from sys.path.
+REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
+if REPOSITORY_ROOT not in sys.path:
+    sys.path.insert(0, REPOSITORY_ROOT)
 
 from experiments.render_fure_physical_memory_demo import (
     BANNER,
