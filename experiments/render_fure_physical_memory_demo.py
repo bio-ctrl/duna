@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any
 
 import imageio.v2 as imageio
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 FPS = 20
 SOURCE_WIDTH = 1920
@@ -22,7 +23,12 @@ LANDSCAPE_SIZE = (1920, 1080)
 PORTRAIT_SIZE = (1080, 1920)
 
 SIMULATION_ONLY = True
+OFFLINE_ANALYSIS_ONLY = True
 ACTUATION_AUTHORIZED = False
+PREVIEW_GIF_SIZE = (480, 270)
+PREVIEW_GIF_MAX_BYTES = 5_000_000
+PREVIEW_SAMPLE_EVERY = 6
+PREVIEW_FRAME_DURATION_MS = 300
 
 BASELINE_SLIP_MM = 3.1345
 FURE_SLIP_MM = 0.6707
@@ -112,6 +118,48 @@ def _fit_video(source: np.ndarray, size: tuple[int, int]) -> Image.Image:
         ((target_w - resized.width) // 2, (target_h - resized.height) // 2),
     )
     return canvas
+
+
+def _cinematic_grade_recorded_frame(source: np.ndarray) -> np.ndarray:
+    """Apply an editorial grade to existing recorded pixels only."""
+    image = Image.fromarray(source, mode="RGB")
+    image = ImageEnhance.Contrast(image).enhance(1.10)
+    image = ImageEnhance.Color(image).enhance(0.92)
+    wash = Image.new("RGB", image.size, _rgb("#1E293B"))
+    image = Image.blend(image, wash, 0.055)
+    return np.asarray(image, dtype=np.uint8)
+
+
+def _draw_schematic_sparkline(
+    draw: ImageDraw.ImageDraw,
+    *,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    frame_index: int,
+    total_frames: int,
+    color: str,
+) -> None:
+    """Animate a cursor over a schematic; never imply measured residual data."""
+    count = 28
+    points = []
+    for index in range(count):
+        phase = index / (count - 1)
+        signal = (
+            0.48
+            + 0.18 * math.sin(phase * math.pi * 4.0)
+            + 0.08 * math.sin(phase * math.pi * 11.0)
+        )
+        points.append((x + int(phase * width), y + int((1.0 - signal) * height)))
+    draw.line(points, fill=_rgb(color), width=2)
+    cursor_phase = (frame_index % max(total_frames, 1)) / max(total_frames - 1, 1)
+    cursor_x = x + int(cursor_phase * width)
+    draw.line((cursor_x, y - 3, cursor_x, y + height + 3), fill=_rgb(WHITE), width=1)
+    draw.ellipse(
+        (cursor_x - 4, y + height // 2 - 4, cursor_x + 4, y + height // 2 + 4),
+        fill=_rgb(color), outline=_rgb(WHITE), width=1,
+    )
 
 
 def _validate_source(metrics: dict[str, Any]) -> None:
@@ -223,12 +271,22 @@ def _draw_bar(
     _rounded(draw, (x, y, x + fill_width, y + 11), color, 6)
 
 
-def _draw_landscape_telemetry(canvas: Image.Image) -> None:
+def _draw_landscape_telemetry(
+    canvas: Image.Image,
+    *,
+    frame_index: int,
+    total_frames: int,
+) -> None:
     draw = ImageDraw.Draw(canvas)
     x, y, w, h = 696, 120, 590, 874
     _rounded(draw, (x, y, x + w, y + h), PANEL, 18, BORDER)
     _label(draw, (x + 22, y + 20), "02  /  STRUCTURED TELEMETRY", 17, CYAN, True)
     _label(draw, (x + 22, y + 52), "VERIFIED RECORDED RESULTS + PME v0.4 BENCHMARK", 12, MUTED, True)
+    _label(draw, (x + 22, y + 70), "RESIDUAL CUE*  /  SCHEMATIC ONLY", 9, SUBTLE, True)
+    _draw_schematic_sparkline(
+        draw, x=x + 410, y=y + 64, width=145, height=19,
+        frame_index=frame_index, total_frames=total_frames, color=CYAN,
+    )
 
     rows = [
         (y + 92, "MEMORY_STATE", "v1 CURRENT  →  ANOMALY: STALE  →  v2 CURRENT"),
@@ -317,8 +375,11 @@ def compose_landscape_frame(
     canvas = Image.new("RGB", LANDSCAPE_SIZE, _rgb(BG))
     draw = ImageDraw.Draw(canvas)
     _draw_landscape_header(draw)
-    _draw_landscape_video(canvas, source, BASELINE_SLIP_MM, FURE_SLIP_MM)
-    _draw_landscape_telemetry(canvas)
+    graded_source = _cinematic_grade_recorded_frame(source)
+    _draw_landscape_video(canvas, graded_source, BASELINE_SLIP_MM, FURE_SLIP_MM)
+    _draw_landscape_telemetry(
+        canvas, frame_index=frame_index, total_frames=total_frames
+    )
     _draw_pipeline_landscape(canvas, _state_slot(frame_index, total_frames))
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, 1010, 1920, 1080), fill=_rgb(TOPBAR))
@@ -350,11 +411,21 @@ def _draw_portrait_video(
     canvas.paste(video, (x + 37, y + 66))
 
 
-def _draw_portrait_telemetry(canvas: Image.Image) -> None:
+def _draw_portrait_telemetry(
+    canvas: Image.Image,
+    *,
+    frame_index: int,
+    total_frames: int,
+) -> None:
     draw = ImageDraw.Draw(canvas)
     x, y, w, h = 28, 800, 1024, 492
     _rounded(draw, (x, y, x + w, y + h), PANEL, 17, BORDER)
     _label(draw, (x + 20, y + 16), "02  /  STRUCTURED TELEMETRY", 16, CYAN, True)
+    _label(draw, (x + 20, y + 36), "RESIDUAL CUE*  /  SCHEMATIC ONLY", 9, SUBTLE, True)
+    _draw_schematic_sparkline(
+        draw, x=x + 750, y=y + 30, width=240, height=20,
+        frame_index=frame_index, total_frames=total_frames, color=CYAN,
+    )
 
     data = [
         ("MEMORY_STATE", "v1 CURRENT  →  ANOMALY: STALE  →  v2 CURRENT", CYAN),
@@ -371,6 +442,13 @@ def _draw_portrait_telemetry(canvas: Image.Image) -> None:
         _rounded(draw, (x + 16, ry, x + w - 16, ry + row_h - 4), PANEL_ALT, 9)
         _label(draw, (x + 30, ry + 7), key, 10, SUBTLE, True)
         _label(draw, (x + 30, ry + 29), value, 17 if idx != 0 else 14, color, True)
+        if idx == 1:
+            _draw_bar(draw, x + 720, ry + 51, 250, 1.0, RED)
+        elif idx == 2:
+            _draw_bar(
+                draw, x + 720, ry + 51, 250,
+                FURE_SLIP_MM / BASELINE_SLIP_MM, GREEN,
+            )
 
 
 def _draw_portrait_pipeline(canvas: Image.Image, active_slot: int) -> None:
@@ -426,8 +504,11 @@ def compose_portrait_frame(
     canvas = Image.new("RGB", PORTRAIT_SIZE, _rgb(BG))
     draw = ImageDraw.Draw(canvas)
     _draw_portrait_header(draw)
-    _draw_portrait_video(canvas, source)
-    _draw_portrait_telemetry(canvas)
+    graded_source = _cinematic_grade_recorded_frame(source)
+    _draw_portrait_video(canvas, graded_source)
+    _draw_portrait_telemetry(
+        canvas, frame_index=frame_index, total_frames=total_frames
+    )
     _draw_portrait_pipeline(canvas, _state_slot(frame_index, total_frames))
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, 1870, 1080, 1920), fill=_rgb(TOPBAR))
@@ -441,6 +522,7 @@ def render(
     output_16x9: Path,
     output_9x16: Path,
     output_json: Path,
+    output_preview_gif: Path | None = None,
 ) -> dict[str, Any]:
     metrics = json.loads(input_json.read_text(encoding="utf-8"))
     _validate_source(metrics)
@@ -452,6 +534,10 @@ def render(
     output_16x9.parent.mkdir(parents=True, exist_ok=True)
     output_9x16.parent.mkdir(parents=True, exist_ok=True)
     output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_preview_gif = output_preview_gif or output_json.with_name(
+        "fure_physical_memory_os_demo_preview.gif"
+    )
+    output_preview_gif.parent.mkdir(parents=True, exist_ok=True)
     reader = imageio.get_reader(str(input_mp4))
     writer_wide = imageio.get_writer(
         str(output_16x9), fps=fps, codec="libx264", quality=8,
@@ -464,6 +550,8 @@ def render(
 
     frame_count = 0
     frame_safety: list[dict[str, Any]] = []
+    preview_frames: list[Image.Image] = []
+    preview_frame_safety: list[dict[str, Any]] = []
     try:
         total_frames = int(reader.count_frames())
         for index, frame in enumerate(reader):
@@ -478,8 +566,21 @@ def render(
             frame_safety.append({
                 "frame": index,
                 "simulation_only": SIMULATION_ONLY,
+                "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
                 "actuation_authorized": ACTUATION_AUTHORIZED,
             })
+            if index % PREVIEW_SAMPLE_EVERY == 0 or index == total_frames - 1:
+                preview = Image.fromarray(wide, mode="RGB").resize(
+                    PREVIEW_GIF_SIZE, Image.Resampling.LANCZOS
+                )
+                preview_frames.append(preview)
+                preview_frame_safety.append({
+                    "frame": len(preview_frames) - 1,
+                    "source_frame": index,
+                    "simulation_only": SIMULATION_ONLY,
+                    "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
+                    "actuation_authorized": ACTUATION_AUTHORIZED,
+                })
             frame_count += 1
     finally:
         writer_wide.close()
@@ -493,6 +594,27 @@ def render(
             if b"ftyp" not in stream.read(64):
                 raise RuntimeError(f"rendered output is not a valid MP4: {output}")
 
+    if not preview_frames:
+        raise RuntimeError("no preview frames were collected")
+    palette_frames = [
+        frame.quantize(colors=96, method=Image.Quantize.MEDIANCUT)
+        for frame in preview_frames
+    ]
+    palette_frames[0].save(
+        output_preview_gif,
+        save_all=True,
+        append_images=palette_frames[1:],
+        duration=PREVIEW_FRAME_DURATION_MS,
+        loop=0,
+        optimize=True,
+        disposal=2,
+    )
+    preview_size_bytes = output_preview_gif.stat().st_size
+    if preview_size_bytes >= PREVIEW_GIF_MAX_BYTES:
+        raise RuntimeError(
+            f"preview GIF exceeds the 5 MB budget: {preview_size_bytes} bytes"
+        )
+
     result = {
         "source_artifact": input_mp4.name,
         "videos": {
@@ -503,6 +625,9 @@ def render(
                 "fps": fps,
                 "frames": frame_count,
                 "codec": "H.264 / libx264",
+                "simulation_only": SIMULATION_ONLY,
+                "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
+                "actuation_authorized": ACTUATION_AUTHORIZED,
             },
             "9x16": {
                 "artifact": output_9x16.name,
@@ -511,7 +636,23 @@ def render(
                 "fps": fps,
                 "frames": frame_count,
                 "codec": "H.264 / libx264",
+                "simulation_only": SIMULATION_ONLY,
+                "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
+                "actuation_authorized": ACTUATION_AUTHORIZED,
             },
+        },
+        "preview_gif": {
+            "artifact": output_preview_gif.name,
+            "width": PREVIEW_GIF_SIZE[0],
+            "height": PREVIEW_GIF_SIZE[1],
+            "frames": len(preview_frames),
+            "duration_ms_per_frame": PREVIEW_FRAME_DURATION_MS,
+            "size_bytes": preview_size_bytes,
+            "max_size_bytes": PREVIEW_GIF_MAX_BYTES,
+            "loop": True,
+            "simulation_only": SIMULATION_ONLY,
+            "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
+            "actuation_authorized": ACTUATION_AUTHORIZED,
         },
         "scenario": metrics["scenario"],
         "recorded_results": {
@@ -534,8 +675,10 @@ def render(
             "humanoid_status": "future target only; not validated",
         },
         "simulation_only": SIMULATION_ONLY,
+        "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
         "actuation_authorized": ACTUATION_AUTHORIZED,
         "frame_safety": frame_safety,
+        "preview_gif_frame_safety": preview_frame_safety,
         "evidence_boundary": list(metrics["evidence_boundary"]) + [
             "Both videos are post-processed replays of one previously rendered Seed 401 simulation artifact.",
             "Seed 401 is one illustrative calibration trial; the aggregate calibration gate did not pass.",
@@ -543,7 +686,9 @@ def render(
             "PME v0.4 probe and high-noise error figures are a separate repeated-session benchmark.",
             "Cross-embodiment values refer only to synthetic/offline schema fixtures, not physical transfer.",
             "Humanoid is a future schema target only; compatibility is not validated.",
-            "All output frames set simulation_only=True and actuation_authorized=False.",
+            "All video and GIF output frames set simulation_only=True, offline_analysis_only=True, and actuation_authorized=False.",
+            "Cinematic color treatment is post-processing of existing RGB frames; no MuJoCo scene, floor, lighting, camera, geometry, or robot state was modified.",
+            "Animated residual sparkline is a schematic cursor cue, not measured residual telemetry.",
             "State-node lighting is an editorial sequence visualization; transition timestamps are not present.",
         ],
     }
@@ -570,14 +715,20 @@ def main() -> None:
         "--output-json", type=Path,
         default=Path("artifacts/fure_physical_memory_os_demo.json"),
     )
+    parser.add_argument(
+        "--output-preview-gif", type=Path,
+        default=Path("artifacts/fure_physical_memory_os_demo_preview.gif"),
+    )
     args = parser.parse_args()
     result = render(
         args.input_mp4, args.input_json,
         args.output_16x9, args.output_9x16, args.output_json,
+        args.output_preview_gif,
     )
     print(json.dumps(result, indent=2))
     print(f"16:9 MP4: {args.output_16x9}")
     print(f"9:16 MP4: {args.output_9x16}")
+    print(f"Preview GIF: {args.output_preview_gif}")
     print(f"JSON: {args.output_json}")
 
 
