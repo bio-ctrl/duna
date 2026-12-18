@@ -87,14 +87,6 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
         site_rotation_direct = np.asarray(
             env.sim.data._data.site_xmat[grip_site_id], dtype=float
         ).reshape(3, 3)
-        robot_eef_site_id = int(env.robots[0].eef_site_id["right"])
-        robot_eef_site_name = str(env.sim.model._model.site(robot_eef_site_id).name)
-        robot_eef_site_rotation = np.asarray(
-            env.sim.data._data.site_xmat[robot_eef_site_id], dtype=float
-        ).reshape(3, 3)
-        robot_eef_site_position = np.asarray(
-            env.sim.data._data.site_xpos[robot_eef_site_id], dtype=float
-        )
         site_rotation_from_observation = _quat_matrix_xyzw(
             observation["robot0_eef_quat_site"]
         )
@@ -102,6 +94,22 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
             observation["robot0_eef_quat"]
         )
         hand_rotation = np.asarray(geometry["hand_body_rotation_world"], dtype=float)
+
+        # The composite OSC part controller owns the definitive simulation
+        # reference. Read its own site matrix so quaternion, model-geom, and
+        # controller telemetry are compared in the same MuJoCo data context.
+        controller = env.robots[0].composite_controller.part_controllers["right"]
+        controller_model = controller.sim.model._model
+        controller_data = controller.sim.data._data
+        controller_site_id = int(
+            controller_model.site_name2id(str(controller.ref_name))
+        )
+        controller_site_rotation = np.asarray(
+            controller_data.site_xmat[controller_site_id], dtype=float
+        ).reshape(3, 3)
+        controller_site_position = np.asarray(
+            controller_data.site_xpos[controller_site_id], dtype=float
+        )
 
         model = env.sim.model._model
         data = env.sim.data._data
@@ -244,20 +252,17 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
                 "robot0_eef_pos_world": reset_eef_position,
                 "robot0_eef_quat_body_xyzw": reset_eef_quat_body,
                 "robot0_eef_quat_site_xyzw": reset_eef_quat_site,
-                "robot0_eef_site_name": robot_eef_site_name,
-                "robot0_eef_site_position_world": robot_eef_site_position,
-                "robot0_eef_site_rotation_world": robot_eef_site_rotation,
-                "robot0_eef_quat_site_matrix_consistency_error_rad": _orientation_error(
-                    robot_eef_site_rotation, site_rotation_from_observation
+                "controller_reference_site_id": controller_site_id,
+                "controller_reference_site_position_world": controller_site_position,
+                "controller_reference_site_rotation_world": controller_site_rotation,
+                "robot0_eef_quat_site_vs_osc_reference_matrix_error_rad": _orientation_error(
+                    controller_site_rotation, site_rotation_from_observation
                 ),
-                "robot0_eef_pos_site_position_error_m": float(np.linalg.norm(
-                    np.asarray(reset_eef_position) - robot_eef_site_position
-                )),
-                "robot0_eef_site_vs_controller_grip_site_rotation_difference_rad": _orientation_error(
-                    robot_eef_site_rotation, site_rotation_direct
+                "adapter_grip_site_vs_osc_reference_matrix_error_rad": _orientation_error(
+                    controller_site_rotation, site_rotation_direct
                 ),
-                "robot0_eef_site_vs_controller_grip_site_position_difference_m": float(np.linalg.norm(
-                    robot_eef_site_position - np.asarray(geometry["grip_site_position_world"])
+                "robot0_eef_pos_vs_osc_reference_position_error_m": float(np.linalg.norm(
+                    np.asarray(reset_eef_position) - controller_site_position
                 )),
                 "eef_body_quat_vs_hand_body_matrix_error_rad": _orientation_error(
                     hand_rotation, body_rotation_from_observation
