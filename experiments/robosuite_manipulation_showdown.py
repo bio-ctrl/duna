@@ -1793,16 +1793,31 @@ def _ur5e_gripper_motion_telemetry(env: Any) -> dict[str, Any]:
         if "finger" not in joint_name.lower() and "knuckle" not in joint_name.lower():
             continue
         qpos_address = int(model.jnt_qposadr[joint_id])
+        qvel_address = int(model.jnt_dofadr[joint_id])
         joint_records.append({
             "name": joint_name,
             "qpos": float(data.qpos[qpos_address]),
+            "qvel": float(data.qvel[qvel_address]),
+            "qpos_range": np.asarray(model.jnt_range[joint_id], dtype=float).tolist(),
         })
 
     geometry = gripper_fingerpad_frame_diagnostics(env)
     left = np.asarray(geometry["left_fingerpad_position_world"], dtype=float)
     right = np.asarray(geometry["right_fingerpad_position_world"], dtype=float)
     split = composite._action_split_indexes.get("right_gripper")
+    cube_body_id = int(env.cube_body_id)
+    cube_geom_records = []
+    for geom_id in range(int(model.ngeom)):
+        if int(model.geom_bodyid[geom_id]) != cube_body_id:
+            continue
+        cube_geom_records.append({
+            "name": str(model.geom(geom_id).name),
+            "position_world": np.asarray(data.geom_xpos[geom_id], dtype=float).tolist(),
+            "size_local": np.asarray(model.geom_size[geom_id], dtype=float).tolist(),
+            "rotation_world": np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3).tolist(),
+        })
     return {
+        "cube_collision_geoms": cube_geom_records,
         "gripper_current_action": np.asarray(gripper.current_action, dtype=float).tolist(),
         "gripper_controller_name": (
             type(gripper_controller).__name__ if gripper_controller is not None else None
