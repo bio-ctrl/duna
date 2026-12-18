@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -125,6 +125,22 @@ jobs:
                   reader.close()
           print("PASS: 1920x1080 and 1080x1920 H.264 outputs; matching frame counts; all safety flags locked.")
           PY
+
+      - name: Publish the generated GIF preview for README
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p docs/assets
+          cp artifacts/fure_physical_memory_os_demo_preview.gif docs/assets/fure_physical_memory_os_demo_preview.gif
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/assets/fure_physical_memory_os_demo_preview.gif
+          if git diff --cached --quiet; then
+            echo "README GIF preview is already up to date."
+          else
+            git commit -m "docs: publish Fure ops showcase GIF preview [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Upload MP4s, GIF preview, and JSON safety ledger
         uses: actions/upload-artifact@v4
