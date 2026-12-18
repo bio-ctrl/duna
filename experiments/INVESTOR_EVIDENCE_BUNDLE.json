@@ -1,0 +1,111 @@
+{
+  "bundle": "Fure offline research evidence bundle",
+  "bundle_schema_version": 1,
+  "source_commit_hash": "977e479a28fa14f05a4df58246bd3571f6206557",
+  "verification_scope": "deterministic synthetic offline CSV fixtures",
+  "verification_status": "CI_EXECUTION_PENDING",
+  "verified_metrics": {
+    "offline_fixture_checks": {
+      "session_a_establishes_v1_current": true,
+      "session_b_reuses_v1_with_zero_false_stale_alarms": true,
+      "session_c_detects_shift_and_refreshes_v2": true,
+      "high_noise_session_fails_closed": true
+    },
+    "session_b_false_stale_alarm_count": 0,
+    "session_c_shift_detected": true,
+    "session_c_refresh_version": "v2",
+    "session_c_final_status": "CURRENT",
+    "high_noise_final_status": "INSUFFICIENT_EVIDENCE",
+    "session_a_normal_force_mean_n": 10,
+    "session_b_normal_force_mean_n": 10.02375,
+    "session_c_normal_force_mean_n": 15,
+    "session_a_friction_proxy_mean": 0.250001,
+    "session_c_friction_proxy_mean": 0.12000026,
+    "session_c_normal_force_residual_sigma": 64.93741194,
+    "session_c_friction_proxy_residual_sigma": 18.38488073
+  },
+  "benchmark_results": {
+    "bounded_refresh": {
+      "fixture_provenance": "Synthetic deterministic CSV fixtures; not physical robot recordings.",
+      "sessions": {
+        "A": {
+          "embodiment": "franka_panda",
+          "samples": 8,
+          "normal_force_mean_n": 10,
+          "normal_force_std_n": 0.058554,
+          "friction_proxy_mean": 0.250001,
+          "memory_version": "v1",
+          "memory_status": "CURRENT"
+        },
+        "B": {
+          "embodiment": "lerobot_so101",
+          "samples": 8,
+          "normal_force_mean_n": 10.02375,
+          "normal_force_std_n": 0.030208,
+          "friction_proxy_mean": 0.249657,
+          "reused_memory_version": "v1",
+          "false_stale_alarm_count": 0,
+          "memory_status": "CURRENT"
+        },
+        "C": {
+          "embodiment": "ur5e",
+          "samples": 8,
+          "normal_force_mean_n": 15,
+          "normal_force_std_n": 0.058554,
+          "friction_proxy_mean": 0.12000026,
+          "change_detected": true,
+          "v1_status_after_residual": "STALE",
+          "bounded_evidence_accepted": true,
+          "appended_memory_version": "v2",
+          "final_memory_status": "CURRENT"
+        }
+      },
+      "memory_events": [
+        "v1 CURRENT",
+        "v1 STALE",
+        "v2 CURRENT"
+      ]
+    },
+    "high_noise_fail_closed": {
+      "fixture_provenance": "Synthetic high-variance CSV fixture; not physical robot recordings.",
+      "session_c": {
+        "embodiment": "ur5e",
+        "samples": 8,
+        "normal_force_mean_n": 19.5,
+        "normal_force_std_n": 11.91637529,
+        "friction_proxy_mean": 0.11915564,
+        "friction_proxy_std": 0.04996827,
+        "change_detected": true,
+        "v1_status_after_residual": "STALE",
+        "bounded_evidence_accepted": false,
+        "appended_memory_version": null,
+        "final_memory_status": "INSUFFICIENT_EVIDENCE",
+        "flags": [
+          "INSUFFICIENT_EVIDENCE",
+          "HUMAN_REVIEW_REQUIRED"
+        ]
+      },
+      "memory_events": [
+        "v1 CURRENT",
+        "v1 STALE",
+        "v1 INSUFFICIENT_EVIDENCE"
+      ]
+    }
+  },
+  "safety_boundary": {
+    "offline_analysis_only": true,
+    "actuation_authorized": false,
+    "physical_hardware_validation": false,
+    "live_robot_connections": false,
+    "ros_interfaces": false,
+    "network_or_serial_interfaces": false,
+    "motor_or_motion_commands": false
+  },
+  "disclosures": [
+    "All cross-arm input records are deterministic synthetic fixtures, not hardware recordings.",
+    "The benchmark checks parsing, descriptive statistics, memory versioning, residual response, and evidence-quality gating only.",
+    "No physical transfer between Panda, UR5e, and SO-101 has been demonstrated.",
+    "No physical performance, safety certification, OEM validation, or customer endorsement is claimed.",
+    "These metrics are not investment returns, audited financial data, or a financing representation."
+  ]
+}
