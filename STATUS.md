@@ -691,3 +691,17 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - PR #6 remains open and unmerged by design; the founder plans to merge it manually after review. Do not merge it as part of this work.
 - **Next-step schedule reminders:** (1) founder manually merges PR #6 on GitHub after review; (2) resume UTD outreach in early January 2027 with the simulation-only evidence boundary explicit; (3) finalize the January 15, 2027 sprint deck and obtain parent/guardian sign-off before external funding or legal discussions.
 - No live robot monitor or robot-connected feature was created. No physical-hardware validation, safety certification, or operational authorization is claimed.
+
+### 2026-12-18 — ANALYZER PR OPENED; CI VERIFIED; SUPERSEDED PRS CLOSED
+
+- **PR #6 merge confirmation:** GitHub confirms [PR #6](https://github.com/bio-ctrl/fure-robotics/pull/6) is `closed` and `merged=true`; merged at 2026-12-18 05:39:06 UTC. Merge commit: `5676f85228bd8a2cf40a740d449f11eb78ced64b`. The earlier entry above is a historical snapshot and remains unchanged.
+- **Offline analyzer review:** opened [PR #8 — Add strictly offline CSV telemetry analysis](https://github.com/bio-ctrl/fure-robotics/pull/8) from `feat/offline-telemetry-analyzer` into `main`. Tested code head: `fa4baedd0c719cae3bc66fdf42dfcdb75e184210`.
+- **GitHub Actions:** [run 50366032112](https://github.com/bio-ctrl/fure-robotics/actions/runs/50366032112) for PR #8 completed with overall conclusion **SUCCESS**; both `pytest` and `robosuite-smoke` jobs concluded success.
+- **Exact code-check receipts from the `pytest` job:**
+  - `python -m compileall -q fure experiments tests` — **PASS**, exit success; all three requested trees compiled with zero reported errors. Quiet mode does not emit a per-file compilation count.
+  - `ruff check fure experiments tests` — **PASS**, output: `All checks passed!` (zero lint findings).
+  - `pytest` — **69 passed in 0.89s** (full repository test collection: 69 items).
+- **Robotics-environment unit-test receipt:** `pytest -q` — **69 passed in 0.66s**. The existing workflow then ran its configured robosuite smoke and Panda calibration command. Its output states calibration did not pass and held-out seeds 11/23/37 were not run; the workflow's green job status is not a claim of manipulation success. This simulation workflow is not part of the offline analyzer's function or its verification criteria.
+- **Superseded review cleanup:** closed [PR #2](https://github.com/bio-ctrl/fure-robotics/pull/2) and [PR #3](https://github.com/bio-ctrl/fure-robotics/pull/3), adding explanatory comments that their earlier work was superseded/consolidated through the later implementation and PR #5. These PRs were closed, not merged by this housekeeping action.
+- **PR #7:** left open and in draft state, unchanged.
+- **Merge state:** PR #8 remains open for owner review/merge. PR #6 is already merged. No other branch or repository was changed in this housekeeping step.
