@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -408,7 +408,15 @@ def _position_action(
     return np.clip(action, low, high)
 
 
-def _make_env(robot: str, seed: int) -> Any:
+def _make_env(
+    robot: str,
+    seed: int,
+    *,
+    has_offscreen_renderer: bool = False,
+    render_camera: str = "agentview",
+    render_width: int = 960,
+    render_height: int = 540,
+) -> Any:
     import robosuite
 
     controller_config = robosuite.load_composite_controller_config(controller="BASIC")
@@ -420,7 +428,7 @@ def _make_env(robot: str, seed: int) -> Any:
         robots=robot,
         controller_configs=controller_config,
         has_renderer=False,
-        has_offscreen_renderer=False,
+        has_offscreen_renderer=has_offscreen_renderer,
         use_camera_obs=False,
         use_object_obs=True,
         reward_shaping=True,
@@ -428,6 +436,11 @@ def _make_env(robot: str, seed: int) -> Any:
         horizon=500,
         seed=int(seed),
         hard_reset=True,
+        render_camera=render_camera,
+        camera_names=render_camera,
+        camera_widths=render_width,
+        camera_heights=render_height,
+        render_gpu_device_id=-1,
     )
 
 
@@ -438,11 +451,26 @@ def run_trial(
     *,
     gripper_force_cap_n: float = GRIPPER_FORCE_CAP_N,
     cube_sliding_friction: float = FRICTION_AFTER,
+    frame_callback: Callable[[np.ndarray, dict[str, Any]], None] | None = None,
+    render_camera: str = "agentview",
+    render_width: int = 960,
+    render_height: int = 540,
 ) -> dict[str, Any]:
-    """Run one seeded, closed-loop grasp / perturb / lift trial."""
+    """Run one seeded trial, optionally streaming offscreen RGB frames + telemetry.
+
+    The callback is simulation-only and receives each rendered RGB frame plus
+    the contemporaneous telemetry snapshot. No physical actuation is possible.
+    """
     import robosuite
 
-    env = _make_env(robot, seed)
+    env = _make_env(
+        robot,
+        seed,
+        has_offscreen_renderer=frame_callback is not None,
+        render_camera=render_camera,
+        render_width=render_width,
+        render_height=render_height,
+    )
     observation: dict[str, Any] | None = None
     total_steps = 0
     peak_contact_force = 0.0
@@ -515,6 +543,80 @@ def run_trial(
     grasp_acquired = False
     lift_completed = False
     failure_reason: str | None = None
+    capture_stage = "APPROACH & GRASP"
+    video_grasp_relative: np.ndarray | None = None
+    video_memory: PhysicalMemoryStore | None = None
+    video_memory_object_id: str | None = None
+
+    def emit_video_frame() -> None:
+        """Capture one offscreen RGB frame with telemetry from this sim state."""
+        if frame_callback is None or observation is None:
+            return
+        wrench_ratio = _gripper_cube_friction_proxy(
+            env, int(env.cube_body_id)
+        )
+        slip_mm: float | None = None
+        slip_reference = (
+            post_perturbation_relative
+            if post_perturbation_relative is not None
+            else video_grasp_relative
+        )
+        if slip_reference is not None:
+            current_relative = (
+                np.asarray(observation["cube_pos"], dtype=float)
+                - np.asarray(observation["robot0_eef_pos"], dtype=float)
+            )
+            slip_mm = float(
+                np.linalg.norm(current_relative - slip_reference) * 1000.0
+            )
+        if video_memory is not None and video_memory_object_id is not None:
+            record = video_memory.latest(
+                video_memory_object_id, "contact_friction_utilization"
+            )
+            captured_memory_status = (
+                record.status.value if record is not None else "MISSING"
+            )
+        else:
+            captured_memory_status = (
+                "NOT SEEDED" if method == "Duna" and perturbation_applied
+                else "NOT USED"
+            )
+        telemetry = {
+            "step": int(total_steps),
+            "sim_time_s": float(total_steps / 20.0),
+            "stage": capture_stage,
+            "memory_status": captured_memory_status,
+            "slip_mm": slip_mm,
+            "contact_wrench_ratio": (
+                float(wrench_ratio)
+                if wrench_ratio is not None and np.isfinite(wrench_ratio)
+                else None
+            ),
+            "contact_wrench_utilization": (
+                float(1.0 / max(float(wrench_ratio), 1e-6))
+                if wrench_ratio is not None and np.isfinite(wrench_ratio)
+                and float(wrench_ratio) > 0
+                else None
+            ),
+            "safety_authorized": False,
+            "safety_reflex_state": safety_reflex_state,
+            "table_support_verified": bool(table_support_verified),
+            "setdown_success": bool(setdown_success),
+            "simulation_only": True,
+        }
+        rgb = env.sim.render(
+            width=int(render_width),
+            height=int(render_height),
+            camera_name=render_camera,
+            depth=False,
+        )
+        frame = np.asarray(rgb, dtype=np.uint8)
+        if frame.shape != (int(render_height), int(render_width), 3):
+            raise RuntimeError(
+                "offscreen renderer returned an unexpected RGB frame shape: "
+                f"{frame.shape}"
+            )
+        frame_callback(frame, telemetry)
 
     def step(action: np.ndarray) -> None:
         nonlocal observation, total_steps, peak_contact_force, peak_cube_contact_force
@@ -551,6 +653,7 @@ def run_trial(
         all_peak, cube_peak = _contact_force_peaks(env, int(env.cube_body_id))
         peak_contact_force = max(peak_contact_force, all_peak)
         peak_cube_contact_force = max(peak_cube_contact_force, cube_peak)
+        emit_video_frame()
 
     try:
         observation = env.reset()
@@ -584,6 +687,7 @@ def run_trial(
         cube_mass_normalized_kg = float(
             env.sim.model.body_mass[cube_body_id]
         )
+        emit_video_frame()
 
         # Apply the selected matched actuator budget before approach and grasp,
         # rather than introducing a sudden force-range reduction at the
@@ -676,6 +780,7 @@ def run_trial(
             np.asarray(observation["cube_pos"], dtype=float)
             - np.asarray(observation["robot0_eef_pos"], dtype=float)
         ).copy()
+        video_grasp_relative = grasp_relative.copy()
 
         if grasp_acquired:
             # Capture the pre-intervention contact-utilization estimate and
@@ -795,6 +900,7 @@ def run_trial(
             _, start_pad_offset = gripper_fingerpad_center_offset(env, observation["robot0_eef_pos"])
             start_pad_center = np.asarray(observation["robot0_eef_pos"], dtype=float) + start_pad_offset
             checkpoint_target = start_pad_center + np.array([0.0, 0.0, PERTURBATION_CHECKPOINT_M])
+            capture_stage = "TABLE-SUPPORTED PRE-LIFT CHECKPOINT"
             for _ in range(100):
                 eef_now = np.asarray(observation["robot0_eef_pos"], dtype=float)
                 _, live_pad_offset = gripper_fingerpad_center_offset(env, eef_now)
@@ -846,9 +952,11 @@ def run_trial(
                 )
                 friction_after = float(cube_sliding_friction)
                 friction_perturbation_applied = True
+                emit_video_frame()
 
                 # The matched actuator force cap was applied before approach
                 # and has remained active throughout this trial.
+                capture_stage = "PAYLOAD + FRICTION CHALLENGE"
                 perturbation_applied = True
                 if method == "Baseline":
                     (
@@ -889,6 +997,8 @@ def run_trial(
                 memory_path = Path(".duna_tmp") / f"memory_{robot}_{seed}.json"
                 memory = PhysicalMemoryStore(memory_path)
                 object_id = f"lift-cube-{robot}-{seed}"
+                video_memory = memory
+                video_memory_object_id = object_id
                 # Store a normalized pre-change reference of 1.0. The
                 # updated quantity is a dimensionless susceptibility index:
                 # inverse of the probe-observed tangential/normal contact
@@ -911,6 +1021,8 @@ def run_trial(
                     status=MemoryStatus.CURRENT,
                 )
                 memory.save()
+                capture_stage = "PRE-CHANGE MEMORY: CURRENT"
+                emit_video_frame()
                 loop = SimulationRecoveryLoop(
                     memory,
                     target_relative_uncertainty=0.35,
@@ -1023,6 +1135,7 @@ def run_trial(
                         source="simulation",
                     )
 
+                capture_stage = "CONTACT RESIDUAL / MEMORY STALE / PROBE"
                 recovery_decision = loop.recover(event, contact_residual_probe)
                 recovery_state = recovery_decision.state.value
                 recovery_reason = recovery_decision.reason
@@ -1085,6 +1198,7 @@ def run_trial(
                     # Stabilize in place after CURRENT evidence: preserve the
                     # existing +1.0 close target and the configured <=14 N
                     # actuator budget without requesting additional lift.
+                    capture_stage = "POST-PROBE STABILIZATION"
                     stabilization_ok = True
                     stabilization_steps_required = int(
                         round(GRIP_STABILIZATION_DURATION_S * 20)
@@ -1187,6 +1301,10 @@ def run_trial(
                 action_fraction = lift_action_fraction
                 previous_vertical_action = 0.0
                 lift_aborted = False
+                capture_stage = (
+                    "GENTLE LIFT — SLEW LIMITED"
+                    if method == "Duna" else "FIXED BASELINE LIFT — NO REFLEX"
+                )
 
                 for _ in range(100):
                     eef_now = np.asarray(
@@ -1279,6 +1397,8 @@ def run_trial(
                             break
 
                 if setdown_requested:
+                    capture_stage = "GENTLE SET-DOWN — VERIFYING TABLE SUPPORT"
+                    emit_video_frame()
                     table_top_z = float(env.table_offset[2])
                     model = env.sim.model._model
                     cube_geom_ids = [
@@ -1352,6 +1472,7 @@ def run_trial(
                         )
 
                 if not lift_aborted:
+                    capture_stage = "TERMINAL HOLD"
                     # Terminal hold continues the same step-level safety
                     # monitor instead of relying only on the final task flag.
                     eef_now = np.asarray(

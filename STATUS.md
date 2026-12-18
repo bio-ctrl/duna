@@ -649,3 +649,33 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - Robotics job: robotics dependency installation, complete unit suite, robosuite smoke scenarios, Panda gentle-touch calibration / gated held-out evaluation, and artifact upload all completed successfully.
 - Both jobs reported `success`; no failure or pending job remained in this run. The earlier explicit test receipt remains 61 passed.
 - PR #5 remains open for review against `main`; no merge or physical-hardware validation is claimed.
+
+
+### 2026-12-17 — FURE SPLIT-SCREEN RENDERER BRANCH AND IMPLEMENTATION CHECKPOINT
+- Confirmed PR #5 was merged into `main` at `49bea5925bd787a097d837bb110ff244dd2a143b`; the Fure consolidation and 61-test package state are now on the default branch.
+- Created `feat/fure-splitscreen-demo` from that merged main commit.
+- Added optional offscreen RGB frame capture and per-step telemetry callbacks to the existing Panda Lift trial runner. Default benchmark behavior remains headless and unchanged when no callback is supplied.
+- Added `experiments/render_fure_splitscreen.py` for matched Seed 401 Baseline/Fure runs, synchronized 1920x1080 H.264 MP4 composition, live HUD fields, event timelines, and a simulation-only evidence boundary.
+- Added fast HUD composition, memory-event timeline, and MP4 export tests; added a manually dispatchable rendering workflow with a feature-branch push trigger and MP4/JSON artifact upload.
+- Rendering and CI execution are pending. No MP4 artifact or rendering pass is claimed in this checkpoint.
+- The selected Seed 401 comparison is explicitly an illustrative calibration trial; the merged calibration artifact records baseline post-intervention slip of approximately 3.134 mm and Fure slip of approximately 0.671 mm, with both simulated lifts completing. The aggregate calibration gate did not pass and held-out seeds remain reserved.
+
+
+### 2026-12-17 — PAUSE & HANDOFF: FURE REBRAND, CONSOLIDATION, AND SEED 401 SPLIT-SCREEN DEMO COMPLETED
+
+- **Fure Robotics rebrand and PR #5 consolidation:** PR #5, “Fure Robotics consolidation and Python package migration,” was merged to `main`. The merged main commit is `49bea5925bd787a097d837bb110ff244dd2a143b`. The Python package is `fure/`, the distribution is `fure-robotics`, and the company / flagship identity is Fure Robotics / Fure Physical Memory Engine. Historical METIS and Duna ledger entries and experiment evidence remain preserved.
+- **Split-screen review PR:** Opened [PR #6 — Add Seed 401 Fure split-screen Panda Lift demo renderer](https://github.com/bio-ctrl/fure-robotics/pull/6) from `feat/fure-splitscreen-demo` into `main`. The PR remains open and unmerged. Current source head at the time of this entry: `df77503feecbf54c3cbfa80c40ff6c53a4944825`.
+- **Renderer implementation:** Added `experiments/render_fure_splitscreen.py`, optional offscreen per-step RGB capture in `experiments/robosuite_manipulation_showdown.py`, lightweight composition / event timeline / MP4 tests in `tests/test_render_fure_splitscreen.py`, and manually dispatchable workflow `.github/workflows/render-fure-splitscreen.yml`. Output layout is 1920x1080 H.264 at 20 fps, using ImageIO + Pillow. Baseline label is exactly “WITHOUT FURE — Fixed Baseline (No Reflex)”.
+- **Successful Seed 401 render:** GitHub Actions rendering run [50231646751](https://github.com/bio-ctrl/fure-robotics/actions/runs/50231646751) completed with conclusion `success` on renderer commit `d7e0dbb67a554ce3248a3bc4af4043a55da9e810`. It uploaded artifact [17197282323 — fure-seed401-splitscreen-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50231646751/artifacts/17197282323). Verified MP4 properties: H.264, 1920x1080, 20 fps, 108 frames, 5.4 seconds. The artifact contains `fure_seed401_splitscreen.mp4` and `fure_seed401_splitscreen.json`.
+- **Seed 401 measured simulation output:** Baseline post-perturbation slip 3.1345 mm; Fure post-perturbation slip 0.6707 mm; both seeded trials completed the simulated lift task. Captured Fure memory transitions were CURRENT → STALE → CURRENT. Fure's recorded lift action fraction was 0.3464 with per-step slew cap 0.04. Both sides reported `actuation_authorized=false`.
+- **PR validation:** GitHub Actions PR run [50231723323](https://github.com/bio-ctrl/fure-robotics/actions/runs/50231723323) completed successfully against PR source head `df77503feecbf54c3cbfa80c40ff6c53a4944825`. Core job passed compile, Ruff, pytest (64 passed), and both repeated-session MuJoCo benchmarks. Robotics job passed the complete unit suite, robosuite smoke scenarios, and the Panda calibration/evaluation command execution.
+- **Evidence boundary:** Seed 401 is an illustrative calibration trial, not a confirmatory held-out evaluation. The aggregate calibration gate did not pass; held-out seeds 11, 23, and 37 remain reserved. This MP4 is robosuite / MuJoCo simulation only. It is not physical-robot evidence, does not show a successful Gentle Set-Down, and does not authorize physical actuation. Contact-wrench values are simulator-derived proxies, not calibrated physical sensor readings.
+- **Pause state:** Stop feature development after this checkpoint. Keep PR #6 open for review; do not merge without the user's review. The Seed 401 video and metrics artifact are ready for download and review.
+
+#### Next Steps When Resuming
+
+1. Merge the split-screen demo PR #6 after review.
+2. Download and review the Seed 401 MP4 artifact and its metrics JSON.
+3. Unblock UR5e two-arm manipulation transfer.
+4. Send the UTD robotics lab outreach email with the split-screen clip in early January 2027.
+5. Finalize the January 15 sprint deck with parent/guardian sign-off.
