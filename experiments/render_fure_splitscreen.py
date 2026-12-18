@@ -16,7 +16,10 @@ import imageio.v2 as imageio
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from experiments.robosuite_manipulation_showdown import run_trial
+# Running this file by path puts its own directory, not the repository root,
+# at sys.path[0]. Import the sibling experiment module directly so both the
+# CLI and pytest's namespace-package import work in a clean checkout.
+from robosuite_manipulation_showdown import run_trial
 
 VIDEO_WIDTH = 1920
 VIDEO_HEIGHT = 1080
