@@ -1,4 +1,5 @@
 name: Render Fure Physical Memory OS Demo
+# Triggered after the workflow is present on the feature branch; media-only replay.
 
 on:
   push:
