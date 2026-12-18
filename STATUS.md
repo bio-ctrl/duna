@@ -804,3 +804,7 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - PR #13 is open and unmerged for review. The implementation and artifact evidence are recorded in the preceding 2026-12-18 ledger entry. The successful dedicated offline workflow is [run 50379525930](https://github.com/bio-ctrl/fure-robotics/actions/runs/50379525930), with output [artifact 17263432321](https://github.com/bio-ctrl/fure-robotics/actions/runs/50379525930/artifacts/17263432321).
 - The PR head carries the `[skip ci]` convention so GitHub does not trigger the repository's separate robosuite manipulation/calibration PR workflow. The dedicated offline workflow completed the full repository compile, Ruff, pytest, CLI, and visual export checks. No manipulation simulation was run for this showcase upgrade.
 - PR #7 / `fix/ur5e-grasp-alignment` and `feat/lerobot-so101-adapter` remain untouched.
+
+### 2026-12-18 — SAFETY SCOPE CLARIFICATION
+
+- The showcase renderer, its MP4/GIF/JSON outputs, and the new `fure-demo` CLI enforce the stated fail-closed flags within their own scope. This change does **not** claim that every historical experiment or robot-facing script in the repository was globally audited or retrofitted with all three constants. Those legacy scripts were not modified or executed as part of this offline showcase work.
