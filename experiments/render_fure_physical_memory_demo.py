@@ -341,8 +341,8 @@ def _draw_portrait_video(
     _rounded(draw, (x, y, x + w, y + h), PANEL, 17, BORDER)
     _label(draw, (x + 20, y + 15), "01  /  RECORDED SEED 401 SIMULATION", 16, CYAN, True)
     _label(draw, (x + 20, y + 42), "WITHOUT FURE · Blind Policy     |     WITH FURE · Gentle Adaptive Memory", 12, MUTED, True)
-    video = _fit_video(source, (976, 548))
-    canvas.paste(video, (x + 24, y + 66))
+    video = _fit_video(source, (950, 534))
+    canvas.paste(video, (x + 37, y + 66))
 
 
 def _draw_portrait_telemetry(canvas: Image.Image) -> None:
