@@ -10,12 +10,18 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["mujoco>=3.2,<4", "numpy>=1.26"]
 
+[project.scripts]
+fure-demo = "fure.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "matplotlib>=3.8", "imageio[ffmpeg]>=2.34", "ruff>=0.14"]
 robotics = ["robosuite>=1.5,<2", "mujoco>=3.3,<3.10"]
 
 [tool.setuptools.packages.find]
-include = ["fure*"]
+include = ["fure*", "experiments*"]
+
+[tool.setuptools.package-data]
+experiments = ["PME_V0_4_RESULTS.json", "data/cross_arm/*.csv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

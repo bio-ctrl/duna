@@ -1,5 +1,12 @@
 # Fure Robotics
 
+
+[![CI](https://github.com/bio-ctrl/fure-robotics/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/bio-ctrl/fure-robotics/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B%20%7C%20CI%203.11-blue)
+![License](https://img.shields.io/badge/License-not%20selected-lightgrey)
+![Actuation](https://img.shields.io/badge/Actuation-NOT%20AUTHORIZED-locked)
+
+
 **The Physical Memory Layer for Embodied AI — a research thesis, not a validated product claim.**
 
 Fure Robotics is researching a hardware-agnostic **physical memory layer** for embodied systems: persistent, evidence-linked records of object and contact properties—such as payload, friction-related behaviour, and interaction resistance—with explicit uncertainty, provenance, and version history.
@@ -13,6 +20,61 @@ Fure's research thesis is that embodied AI needs a **persistent physical-truth l
 The long-term architecture target is a hardware-agnostic middleware layer between foundation/planning models and robot-specific controllers. It would make physical-memory records available across embodiments such as **Franka Panda, LeRobot SO-101, and UR5e**, using existing force/torque or joint telemetry where available rather than requiring custom tactile skins. The currently implemented SDK is deliberately narrower: it ingests previously recorded, curated CSV/JSON exports and performs offline analysis. It does not connect to robots, select forces, plan actions, or authorize control.
 
 > **Research boundary:** Fure is not currently a robot-safety product or operational middleware. Its lifecycle labels and residual checks are research mechanisms, not certified safety functions. The code does not prove that a physical estimate is true merely because it is marked `CURRENT`.
+
+
+
+## Visual showcase preview
+
+![Fure Physical Memory Engine offline Ops Command-Center preview](docs/assets/fure_physical_memory_os_demo_preview.gif)
+
+*Looping, color-graded post-process of the recorded Seed 401 MuJoCo/robosuite replay. The residual sparkline is a schematic animation, not measured telemetry. The accompanying CI artifact contains the widescreen and vertical H.264 exports plus the JSON safety manifest.*
+
+## System architecture
+
+The diagram describes the **long-term integration target**, not a currently deployed robot-control interface:
+
+```mermaid
+flowchart LR
+    A[Foundation Model / VLA Planner] --> B[Fure Physical Memory Engine]
+    subgraph F[Evidence-linked physical memory]
+      B --> C[Versioned Store]
+      B --> D[Residual Monitor]
+      C --> E[Fail-Closed Evidence Gate]
+      D --> E
+    end
+    E --> G[Robot-specific Controller]
+    G -. future integration only .-> H[Physical Robot]
+```
+
+**Current implementation boundary:** the shipped research path ingests previously recorded CSV/JSON, evaluates evidence and version transitions, and emits offline reports. The arrows to planner/controller are architectural intent only. No live robot, ROS, SDK, motion-command, or actuation interface is provided. All current offline analysis artifacts set `offline_analysis_only=True` and `actuation_authorized=False`; recorded simulation media also sets `simulation_only=True`.
+
+## Interactive showcase CLI
+
+Install the package in editable mode from the repository root:
+
+```bash
+python -m pip install -e .
+```
+
+Display the committed PME v0.4 benchmark report (read-only; **does not rerun MuJoCo**):
+
+```bash
+fure-demo --benchmark
+```
+
+Run the synthetic Panda → SO-101 → UR5e CSV fixture suite, including the high-noise fail-closed acceptance case:
+
+```bash
+fure-demo --cross-arm
+```
+
+Analyze a previously recorded local telemetry file:
+
+```bash
+fure-demo --analyze-csv path/to/recorded_telemetry.csv
+```
+
+The benchmark report is the archived deterministic one-dimensional MuJoCo result: at the higher-noise setting, PME v0.4 used 4 probe episodes versus 12 for cold-start and reported 1.587% versus 5.284% mean absolute relative error. The CLI reads the committed JSON report; it does not execute the original simulation. The cross-arm CLI reads deterministic synthetic CSV fixtures only. Neither command accesses a robot or authorizes control.
 
 ## Fure Physical Memory Engine
 
@@ -42,7 +104,7 @@ A rigorous novelty or performance claim requires a documented literature review 
 
 | Evidence item | Recorded result | Boundary |
 |---|---|---|
-| **Full-repository CI** | **87/87 tests passed** in [run 50369567341](https://github.com/bio-ctrl/fure-robotics/actions/runs/50369567341); `compileall` and `ruff check` passed. | CI receipt for source head `fdbf670`; it is a software verification receipt, not hardware validation. |
+| **Full-repository CI** | **95 tests passed** in [run 50379525930](https://github.com/bio-ctrl/fure-robotics/actions/runs/50379525930); `compileall` and `ruff check` passed. | Software verification receipt for the showcased offline CLI and renderer; not hardware validation. |
 | **Repeated-session MuJoCo benchmark** | At the higher injected-noise setting, PME v0.4 used **4 probe episodes vs. 12** for cold-start across four-session sequences (66.7% fewer); mean absolute relative error was **1.587% vs. 5.284%**, with **119/120 vs. 66/120** observations within 5%. | Deterministic simulated one-dimensional mass-identification benchmark; not physical robot measurements. Results vary by noise setting, and the lower-noise trade-off is documented in the v0.4 report. |
 | **Seed 401 Panda Lift split-screen** | Baseline simulated post-perturbation slip **3.1345 mm** vs. Fure pipeline **0.6707 mm**; both simulated lift trials completed. | One illustrative MuJoCo/robosuite calibration seed only. Aggregate calibration gate did not pass; held-out seeds were reserved. Not a confirmatory result or physical-hardware evidence. |
 | **Cross-embodiment offline transfer SDK** | Synthetic Panda → SO-101 → UR5e fixtures: `v1 CURRENT` reuse with zero false-stale alarms; scripted shift marks `v1 STALE` and appends `v2 CURRENT`; high-noise fixture fails closed. | Deterministic synthetic CSV fixtures only—not recorded robot data or demonstrated physical cross-arm transfer. |
@@ -50,6 +112,13 @@ A rigorous novelty or performance claim requires a documented literature review 
 The repeated-session benchmark's high-noise result is not a universal performance guarantee. The underlying report also records a lower-noise trade-off and a small-sample false-stale event at the higher noise setting. Read [the PME v0.4 report](docs/PME_V0_4_ADAPTIVE_PROBE_AND_RECOVERY.md), [raw results](experiments/PME_V0_4_RESULTS.json), and [STATUS.md](STATUS.md) before reusing any number in external materials.
 
 **No physical-hardware validation, OEM customer, commercial deployment, certified safety performance, sim-to-real transfer, or 50 ms end-to-end latency is claimed.** All offline tools enforce `offline_analysis_only=True` and `actuation_authorized=False`.
+
+
+## Research and diligence materials
+
+- [OEM and university-lab integration guide](docs/OEM_INTEGRATION_GUIDE.md) — recorded-data schema, units, provenance, and offline acceptance boundaries.
+- [Investor evidence bundle](experiments/INVESTOR_EVIDENCE_BUNDLE.json) — machine-readable synthetic-fixture checks, evidence provenance, and safety disclosures.
+- [PME v0.4 report](docs/PME_V0_4_ADAPTIVE_PROBE_AND_RECOVERY.md) and [raw benchmark results](experiments/PME_V0_4_RESULTS.json).
 
 ## Offline CSV Telemetry Analyzer
 
