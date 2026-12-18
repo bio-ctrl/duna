@@ -679,3 +679,17 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 3. Unblock UR5e two-arm manipulation transfer.
 4. Send the UTD robotics lab outreach email with the split-screen clip in early January 2027.
 5. Finalize the January 15 sprint deck with parent/guardian sign-off.
+
+
+
+### 2026-12-18 — SO-101 PASSIVE-TELEMETRY BRANCH CREATED; SCOPE FROZEN TO READ-ONLY RESEARCH
+
+- **Branch:** created `feat/lerobot-so101-adapter` directly from the repository's `main` branch. The existing `fix/ur5e-grasp-alignment` branch remains separate and is not merged.
+- **Reference review — LeRobot:** the public repository describes a hardware-agnostic Python `Robot` interface and a dataset ecosystem; its README identifies SO-101 recording support in its installation extras. The repository advertises an Apache-2.0 license. Reference: https://github.com/huggingface/lerobot
+- **Reference review — MuJoCo Playground:** the public repository describes simulation and real-robot workflows, includes an SO101PickCube example, and advertises an Apache-2.0 license. Reference: https://github.com/google-deepmind/mujoco_playground
+- **Reference review — SO-101-sim2real:** the supplied repository URL could not be inspected in this review. Its source contents and license are therefore **NOT VERIFIED**.
+- **Scope decision:** this branch is restricted to passive observation records, schema/provenance documentation, and non-actuating data validation. No action-generation, command transport, motion planning, grasp execution, actuator interfaces, or hardware connection will be implemented.
+- **Joint-limit / action-schema boundary:** operational joint limits and action-command details were not audited or copied. The adapter must not depend on command schemas or treat telemetry bounds as permission to move hardware.
+- **Implementation state:** no adapter source or tests have been added in this checkpoint. No compileall, Ruff, or pytest result is claimed for this branch.
+- **Safety invariants for any future passive code:** `simulation_only=True` and `actuation_authorized=False` must be immutable at the adapter boundary; missing, malformed, stale, or out-of-domain telemetry must be rejected or marked unavailable rather than converted into recommendations to move.
+- **Evidence boundary:** this is a branch-creation and public-documentation review only. It is not a robot simulation result, physical evaluation, safety certification, or endorsement by Hugging Face or Google DeepMind.
