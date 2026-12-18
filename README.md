@@ -22,6 +22,13 @@ The long-term architecture target is a hardware-agnostic middleware layer betwee
 > **Research boundary:** Fure is not currently a robot-safety product or operational middleware. Its lifecycle labels and residual checks are research mechanisms, not certified safety functions. The code does not prove that a physical estimate is true merely because it is marked `CURRENT`.
 
 
+
+## Visual showcase preview
+
+![Fure Physical Memory Engine offline Ops Command-Center preview](docs/assets/fure_physical_memory_os_demo_preview.gif)
+
+*Looping, color-graded post-process of the recorded Seed 401 MuJoCo/robosuite replay. The residual sparkline is a schematic animation, not measured telemetry. The accompanying CI artifact contains the widescreen and vertical H.264 exports plus the JSON safety manifest.*
+
 ## System architecture
 
 The diagram describes the **long-term integration target**, not a currently deployed robot-control interface:
