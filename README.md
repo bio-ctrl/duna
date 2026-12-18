@@ -1,47 +1,55 @@
 # Fure Robotics
 
-**Evidence-provenanced physical memory for robotics research.**
+**The Physical Memory Layer for Embodied AI — a research thesis, not a validated product claim.**
 
-Fure Robotics is researching a hardware-agnostic **physical-memory layer**: a way to represent physical-property estimates as versioned records with explicit evidence provenance, uncertainty, and change history. The central research question is whether this kind of persistent, reviewable evidence can make physical-state estimates more reusable without blindly trusting stale observations.
+Fure Robotics is researching a hardware-agnostic **physical memory layer** for embodied systems: persistent, evidence-linked records of object and contact properties—such as payload, friction-related behaviour, and interaction resistance—with explicit uncertainty, provenance, and version history.
 
-Fure is a research project—not a validated robot-safety product, general-purpose robot brain, or autonomous control system. This repository contains simulation research, memory primitives, benchmark code, and offline analysis utilities. The offline CSV analyzer documented below cannot connect to a robot or issue commands.
+## The generational thesis
 
-> **Evidence boundary:** no physical-hardware performance, certified safety, sim-to-real transfer, camera/tactile inference, cross-platform physical transfer, 50 ms end-to-end latency, customer adoption, or commercial readiness is established by this repository.
+Vision-language-action (VLA) models and conventional robot controllers operate with incomplete information about hidden physical properties. A camera may show two objects with nearly identical appearance while one is a 0.05 kg hollow shell and the other a 15.0 kg loaded block. Appearance alone does not establish mass, friction, compliance, or how those properties may change during interaction. When a system's physical assumptions are wrong or stale, a downstream policy may apply excessive force to a fragile object or fail to maintain a grasp after payload or surface conditions change.
+
+Fure's research thesis is that embodied AI needs a **persistent physical-truth layer** alongside perception, planning, and control: not another general-purpose policy, but a versioned record of what has actually been observed, under which conditions, with what uncertainty, and whether later evidence still supports reuse.
+
+The long-term architecture target is a hardware-agnostic middleware layer between foundation/planning models and robot-specific controllers. It would make physical-memory records available across embodiments such as **Franka Panda, LeRobot SO-101, and UR5e**, using existing force/torque or joint telemetry where available rather than requiring custom tactile skins. The currently implemented SDK is deliberately narrower: it ingests previously recorded, curated CSV/JSON exports and performs offline analysis. It does not connect to robots, select forces, plan actions, or authorize control.
+
+> **Research boundary:** Fure is not currently a robot-safety product or operational middleware. Its lifecycle labels and residual checks are research mechanisms, not certified safety functions. The code does not prove that a physical estimate is true merely because it is marked `CURRENT`.
 
 ## Fure Physical Memory Engine
 
 The **Fure Physical Memory Engine (PME)** is a research architecture for:
-- storing estimates with units, uncertainty, conditions, and evidence identifiers;
-- assigning explicit lifecycle states such as `CURRENT`, `STALE`, and `INSUFFICIENT_EVIDENCE`;
-- assessing later observations against prior estimates using a transparent residual baseline; and
-- retaining version history so a refreshed estimate does not erase its provenance.
+- representing physical-property estimates with units, uncertainty, conditions, and evidence identifiers;
+- maintaining versioned records (for example, `v1` and `v2`) rather than silently overwriting prior estimates;
+- comparing later observations with stored estimates using transparent residual baselines;
+- transitioning records through explicit states such as `PROVISIONAL`, `CURRENT`, `STALE`, and `INSUFFICIENT_EVIDENCE`; and
+- failing closed to `INSUFFICIENT_EVIDENCE` / `HUMAN_REVIEW_REQUIRED` when the available offline evidence does not meet configured quality bounds.
 
-These are software research capabilities and hypotheses. A residual threshold is not a certified safety mechanism, and a `CURRENT` label does not establish that an estimate is physically correct.
+The current repository implements research primitives, deterministic simulation experiments, synthetic cross-embodiment fixtures, and offline data tools. The longer-term goal—using physical memory to inform downstream planning or control—remains a hypothesis requiring independent evaluation and a separate safety case. Every offline artifact hard-locks `offline_analysis_only=True` and `actuation_authorized=False`.
 
-## Seed 401 split-screen benchmark — simulation only
+## Why existing approaches leave a research gap
 
-The Seed 401 split-screen artifact is an **illustrative MuJoCo/robosuite simulation-only calibration trial**:
+This is a high-level positioning map, not a claim that other approaches are ineffective or that Fure is proven superior.
 
-| Metric | Baseline | Fure research pipeline |
-|---|---:|---:|
-| Post-perturbation simulated slip | 3.1345 mm | 0.6707 mm |
-| Simulated lift task | Completed | Completed |
+| Approach | Typical strength / constraint | Fure research distinction |
+|---|---|---|
+| **Custom tactile hardware** (for example, optical or tactile skins) | Can provide rich local contact observations, but may add cost, integration effort, fragility, and per-gripper hardware dependencies. | Fure's offline research path consumes existing recorded force/torque or joint telemetry where available; no custom tactile hardware is required for the current CSV/JSON analysis workflow. It does not claim to reproduce the spatial resolution of tactile skins. |
+| **Single-shot impedance and slip controllers** | Can respond to contact or slip within a control episode; a controller need not maintain a reusable cross-session physical-property record. | Fure investigates persistent, evidence-versioned estimates (`v1`, `v2`) and explicit stale-state detection across recorded sessions. Reusing a `CURRENT` record to reduce repeat probing or select minimum-necessary force is a future control-integration hypothesis—not a demonstrated capability of this offline SDK. |
+| **End-to-end VLA / vision policies** | Learn broad perception-to-action mappings; visual observations can remain ambiguous about hidden mass, friction, or compliance. | Fure focuses on explicit physical-property evidence and residual-based invalidation. When evidence quality is inadequate, the offline pipeline records `INSUFFICIENT_EVIDENCE` / `HUMAN_REVIEW_REQUIRED`. It is complementary to VLA policies, not a proven replacement, and no VLA integration is claimed. |
+| **General robotic-memory benchmarks** (for example, [RoboMemArena](https://arxiv.org/abs/2605.10921)) | Evaluate broader task and episodic memory across diverse tasks and settings. | Fure narrows the research question to versioned physical-property provenance, uncertainty, residual response, and fail-closed evidence-quality handling. These are complementary evaluation scopes, not an apples-to-apples benchmark win. |
 
-The trial recorded a baseline-to-Fure slip difference of approximately 2.46 mm. Fure's recorded memory lifecycle included `CURRENT → STALE → CURRENT`.
+A rigorous novelty or performance claim requires a documented literature review and matched comparisons. One-shot system-identification methods can also be extended with persistence and uncertainty; custom tactile sensing and VLA approaches may complement a physical-memory layer.
 
-**Interpretation limits:** this is one illustrative calibration seed, not a held-out confirmation. The aggregate calibration gate did not pass; held-out seeds remained reserved in the recorded checkpoint. The numbers are simulator-derived, not calibrated physical sensor measurements. They do not establish physical robot performance, a safety guarantee, generalization, or authorization to operate hardware. See [STATUS.md](STATUS.md) for the exact execution record and limitations.
+## Verified research evidence at a glance
 
-## How Fure Differs from Existing Work
+| Evidence item | Recorded result | Boundary |
+|---|---|---|
+| **Full-repository CI** | **87/87 tests passed** in [run 50369567341](https://github.com/bio-ctrl/fure-robotics/actions/runs/50369567341); `compileall` and `ruff check` passed. | CI receipt for source head `fdbf670`; it is a software verification receipt, not hardware validation. |
+| **Repeated-session MuJoCo benchmark** | At the higher injected-noise setting, PME v0.4 used **4 probe episodes vs. 12** for cold-start across four-session sequences (66.7% fewer); mean absolute relative error was **1.587% vs. 5.284%**, with **119/120 vs. 66/120** observations within 5%. | Deterministic simulated one-dimensional mass-identification benchmark; not physical robot measurements. Results vary by noise setting, and the lower-noise trade-off is documented in the v0.4 report. |
+| **Seed 401 Panda Lift split-screen** | Baseline simulated post-perturbation slip **3.1345 mm** vs. Fure pipeline **0.6707 mm**; both simulated lift trials completed. | One illustrative MuJoCo/robosuite calibration seed only. Aggregate calibration gate did not pass; held-out seeds were reserved. Not a confirmatory result or physical-hardware evidence. |
+| **Cross-embodiment offline transfer SDK** | Synthetic Panda → SO-101 → UR5e fixtures: `v1 CURRENT` reuse with zero false-stale alarms; scripted shift marks `v1 STALE` and appends `v2 CURRENT`; high-noise fixture fails closed. | Deterministic synthetic CSV fixtures only—not recorded robot data or demonstrated physical cross-arm transfer. |
 
-The following is a positioning comparison, not a claim that Fure is universally better or that the listed approaches lack memory.
+The repeated-session benchmark's high-noise result is not a universal performance guarantee. The underlying report also records a lower-noise trade-off and a small-sample false-stale event at the higher noise setting. Read [the PME v0.4 report](docs/PME_V0_4_ADAPTIVE_PROBE_AND_RECOVERY.md), [raw results](experiments/PME_V0_4_RESULTS.json), and [STATUS.md](STATUS.md) before reusing any number in external materials.
 
-| Area | Primary emphasis | Fure research distinction | Relationship / limitation |
-|---|---|---|---|
-| [RoboMemArena](https://arxiv.org/abs/2605.10921) | A robotic-memory benchmark with 26 long-horizon tasks spanning transferring, occlusion, counting, and sequential execution, plus paired real-world memory tasks. | Fure focuses more narrowly on versioned physical-property estimates, uncertainty, evidence provenance, and residual-triggered staleness. | Complementary problem framing: task/episodic memory benchmarks and physical-property memory are not interchangeable. RoboMemArena is an important prior-art and evaluation reference, not a straw-man baseline. |
-| Vision-language-action (VLA) policies | Generalist policies that connect visual/language context to robot actions; current research increasingly explores memory-augmented VLA architectures. | Fure's research question is whether a typed, evidence-linked physical-state record can be represented and evaluated as a distinct layer alongside broader task/policy memory. | Not a replacement for a VLA and not a claim that VLAs cannot represent physical state or use memory. Integration and comparative evaluation remain future work. |
-| One-shot system identification | Estimate model parameters from a particular observation or identification episode. | Fure emphasizes persistent version history, evidence identifiers, uncertainty, and explicit stale/current transitions across recorded episodes. | A conceptual distinction, not a novelty claim: system-identification methods can also be extended with persistence, uncertainty, and change detection. A rigorous matched comparison is still needed. |
-
-This table is a starting map for prior-art review, not an exhaustive literature survey or freedom-to-operate analysis. The research claims must be tested against relevant papers, code, and matched baselines before asserting novelty.
+**No physical-hardware validation, OEM customer, commercial deployment, certified safety performance, sim-to-real transfer, or 50 ms end-to-end latency is claimed.** All offline tools enforce `offline_analysis_only=True` and `actuation_authorized=False`.
 
 ## Offline CSV Telemetry Analyzer
 
