@@ -148,3 +148,80 @@ def test_ur5e_position_delta_rejects_nonfinite_pose_data():
             [float("nan"), 0.0, 0.8],
             gripper_command=1.0,
         )
+
+
+
+def test_ur5e_robotiq85_close_polarity_and_live_composite_action_slice():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from experiments.robosuite_manipulation_showdown import (
+        GRIPPER_CLOSE_COMMAND,
+        GRIPPER_OPEN_COMMAND,
+        _ur5e_gripper_action_slice,
+    )
+
+    # robosuite 1.5.2 Robotiq85Gripper.format_action documents -1=open,
+    # +1=closed; the composite controller forwards its right_gripper slice.
+    assert GRIPPER_CLOSE_COMMAND == pytest.approx(1.0)
+    assert GRIPPER_OPEN_COMMAND == pytest.approx(-1.0)
+    env = SimpleNamespace(robots=[SimpleNamespace(
+        composite_controller=SimpleNamespace(
+            _action_split_indexes={"right_gripper": (6, 7)}
+        )
+    )])
+    action = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, GRIPPER_CLOSE_COMMAND])
+    assert _ur5e_gripper_action_slice(env, action) == pytest.approx([1.0])
+    action[-1] = GRIPPER_OPEN_COMMAND
+    assert _ur5e_gripper_action_slice(env, action) == pytest.approx([-1.0])
+
+
+def test_geometry_derived_grasp_waypoints_clear_table_and_center_pads_on_opposing_faces():
+    import numpy as np
+
+    from fure.adapters.robosuite import geometry_derived_grasp_waypoints
+
+    result = geometry_derived_grasp_waypoints(
+        cube_center_world=[0.0, 0.0, 0.82],
+        cube_rotation_world=np.eye(3),
+        cube_half_sizes_local=[0.02, 0.02, 0.02],
+        table_surface_point_world=[0.0, 0.0, 0.80],
+        table_normal_world=[0.0, 0.0, 1.0],
+        opening_axis_world=[0.0, 1.0, 0.0],
+        left_pad_rotation_world=np.eye(3),
+        left_pad_half_sizes_local=[0.005, 0.005, 0.025],
+        right_pad_rotation_world=np.eye(3),
+        right_pad_half_sizes_local=[0.005, 0.005, 0.025],
+        clearance_m=0.002,
+    )
+
+    assert result["cube_bottom_gap_m"] == pytest.approx(0.0)
+    assert result["descend_pad_midpoint_world"] == pytest.approx([0.0, 0.0, 0.827])
+    assert result["approach_pad_midpoint_world"] == pytest.approx([0.0, 0.0, 0.867])
+    assert result["target_left_pad_center_world"] == pytest.approx([0.0, -0.025, 0.827])
+    assert result["target_right_pad_center_world"] == pytest.approx([0.0, 0.025, 0.827])
+    assert result["target_pad_center_separation_m"] == pytest.approx(0.05)
+    assert result["descend_pad_midpoint_world"][2] - 0.025 > 0.80
+    assert result["simulation_only"] is True
+    assert result["actuation_authorized"] is False
+
+
+def test_geometry_derived_grasp_waypoints_reject_cube_below_support_plane():
+    import numpy as np
+
+    from fure.adapters.robosuite import geometry_derived_grasp_waypoints
+
+    with pytest.raises(ValueError, match="penetrates"):
+        geometry_derived_grasp_waypoints(
+            cube_center_world=[0.0, 0.0, 0.81],
+            cube_rotation_world=np.eye(3),
+            cube_half_sizes_local=[0.02, 0.02, 0.02],
+            table_surface_point_world=[0.0, 0.0, 0.80],
+            table_normal_world=[0.0, 0.0, 1.0],
+            opening_axis_world=[0.0, 1.0, 0.0],
+            left_pad_rotation_world=np.eye(3),
+            left_pad_half_sizes_local=[0.005, 0.005, 0.025],
+            right_pad_rotation_world=np.eye(3),
+            right_pad_half_sizes_local=[0.005, 0.005, 0.025],
+        )

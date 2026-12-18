@@ -405,6 +405,110 @@ def geometry_derived_top_down_pad_frame(
     }
 
 
+def geometry_derived_grasp_waypoints(
+    *,
+    cube_center_world: Any,
+    cube_rotation_world: Any,
+    cube_half_sizes_local: Any,
+    table_surface_point_world: Any,
+    table_normal_world: Any,
+    opening_axis_world: Any,
+    left_pad_rotation_world: Any,
+    left_pad_half_sizes_local: Any,
+    right_pad_rotation_world: Any,
+    right_pad_half_sizes_local: Any,
+    clearance_m: float = 0.002,
+) -> dict[str, Any]:
+    """Derive collision-clear approach and opposing-face pad-center targets.
+
+    The descent center is computed from the live support plane and projected
+    collision-box extents. The left/right targets place each pad-box center
+    outside its corresponding cube face by that pad's projected half-extent.
+    This is geometry planning only; it does not command or authorize motion.
+    """
+    cube_center = np.asarray(cube_center_world, dtype=float)
+    cube_rotation = np.asarray(cube_rotation_world, dtype=float)
+    cube_size = np.asarray(cube_half_sizes_local, dtype=float)
+    table_point = np.asarray(table_surface_point_world, dtype=float)
+    normal = _unit_vector(table_normal_world, "table normal")
+    opening_raw = _unit_vector(opening_axis_world, "fingerpad opening axis")
+    left_rotation = np.asarray(left_pad_rotation_world, dtype=float)
+    left_size = np.asarray(left_pad_half_sizes_local, dtype=float)
+    right_rotation = np.asarray(right_pad_rotation_world, dtype=float)
+    right_size = np.asarray(right_pad_half_sizes_local, dtype=float)
+    if (
+        cube_center.shape != (3,)
+        or table_point.shape != (3,)
+        or cube_rotation.shape != (3, 3)
+        or left_rotation.shape != (3, 3)
+        or right_rotation.shape != (3, 3)
+        or cube_size.shape != (3,)
+        or left_size.shape != (3,)
+        or right_size.shape != (3,)
+        or not all(np.all(np.isfinite(value)) for value in (
+            cube_center, table_point, cube_rotation, cube_size,
+            left_rotation, left_size, right_rotation, right_size,
+        ))
+        or np.any(cube_size < 0)
+        or np.any(left_size < 0)
+        or np.any(right_size < 0)
+        or not np.isfinite(clearance_m)
+        or clearance_m < 0
+    ):
+        raise ValueError("grasp waypoint geometry must be finite, dimensionally valid, and non-negative")
+
+    opening = opening_raw - float(np.dot(opening_raw, normal)) * normal
+    opening = _unit_vector(opening, "opening axis projected into support plane")
+
+    def projected_half_extent(rotation: np.ndarray, half_sizes: np.ndarray, axis: np.ndarray) -> float:
+        return float(sum(
+            abs(float(np.dot(rotation[:, index], axis))) * float(half_sizes[index])
+            for index in range(3)
+        ))
+
+    cube_half_normal = projected_half_extent(cube_rotation, cube_size, normal)
+    cube_half_opening = projected_half_extent(cube_rotation, cube_size, opening)
+    left_half_normal = projected_half_extent(left_rotation, left_size, normal)
+    right_half_normal = projected_half_extent(right_rotation, right_size, normal)
+    pad_half_normal = max(left_half_normal, right_half_normal)
+    left_half_opening = projected_half_extent(left_rotation, left_size, opening)
+    right_half_opening = projected_half_extent(right_rotation, right_size, opening)
+
+    cube_bottom_gap = float(np.dot(cube_center - table_point, normal) - cube_half_normal)
+    if cube_bottom_gap < -0.01:
+        raise ValueError("cube collision geometry penetrates the measured table surface")
+
+    # Keep the lowest point of either pad collision box above the support
+    # plane. This avoids using an assumed world-Z offset or pad-local axis.
+    support_gap = max(0.0, cube_bottom_gap)
+    descend_center = table_point + normal * (support_gap + pad_half_normal + clearance_m)
+    approach_center = table_point + normal * (
+        support_gap + 2.0 * cube_half_normal + pad_half_normal + clearance_m
+    )
+    left_center = descend_center - opening * (cube_half_opening + left_half_opening)
+    right_center = descend_center + opening * (cube_half_opening + right_half_opening)
+
+    return {
+        "table_surface_point_world": table_point.copy(),
+        "support_normal_world": normal.copy(),
+        "cube_bottom_gap_m": cube_bottom_gap,
+        "cube_half_extent_along_support_normal_m": cube_half_normal,
+        "cube_half_extent_along_opening_axis_m": cube_half_opening,
+        "left_pad_half_extent_along_support_normal_m": left_half_normal,
+        "right_pad_half_extent_along_support_normal_m": right_half_normal,
+        "left_pad_half_extent_along_opening_axis_m": left_half_opening,
+        "right_pad_half_extent_along_opening_axis_m": right_half_opening,
+        "pad_support_clearance_m": float(clearance_m),
+        "approach_pad_midpoint_world": approach_center,
+        "descend_pad_midpoint_world": descend_center,
+        "target_left_pad_center_world": left_center,
+        "target_right_pad_center_world": right_center,
+        "target_pad_center_separation_m": float(np.linalg.norm(right_center - left_center)),
+        "simulation_only": True,
+        "actuation_authorized": False,
+    }
+
+
 def gripper_top_down_alignment_plan(
     env: Any,
     cube_body_id: int,
@@ -492,6 +596,24 @@ def gripper_top_down_alignment_plan(
         np.min(np.asarray(diagnostics["left_fingerpad_size_local"], dtype=float))
     )
 
+    table_thickness_axis = int(np.argmin(table_size))
+    table_surface_point = (
+        np.asarray(data.geom_xpos[table_geom_id], dtype=float)
+        + support_normal * float(table_size[table_thickness_axis])
+    )
+    waypoint_plan = geometry_derived_grasp_waypoints(
+        cube_center_world=cube_position,
+        cube_rotation_world=cube_rotation,
+        cube_half_sizes_local=cube_size,
+        table_surface_point_world=table_surface_point,
+        table_normal_world=support_normal,
+        opening_axis_world=frame_plan["target_opening_axis_world"],
+        left_pad_rotation_world=diagnostics["left_fingerpad_rotation_world"],
+        left_pad_half_sizes_local=diagnostics["left_fingerpad_size_local"],
+        right_pad_rotation_world=diagnostics["right_fingerpad_rotation_world"],
+        right_pad_half_sizes_local=diagnostics["right_fingerpad_size_local"],
+    )
+
     return {
         **diagnostics,
         **frame_plan,
@@ -508,6 +630,7 @@ def gripper_top_down_alignment_plan(
         "cube_half_extent_along_support_normal_m": cube_half_extent_along_normal,
         "pad_long_half_extent_m": pad_long_half_extent,
         "pad_small_half_extent_m": pad_small_half_extent,
+        **waypoint_plan,
         "target_grip_site_rotation_world": target_grip_rotation,
         "current_to_target_grip_rotation_world": grip_rotation_delta,
         "current_to_target_grip_rotation_vector_world": grip_rotation_vector,
