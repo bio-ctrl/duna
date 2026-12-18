@@ -101,9 +101,16 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
         controller = env.robots[0].composite_controller.part_controllers["right"]
         controller_model = controller.sim.model._model
         controller_data = controller.sim.data._data
-        controller_site_id = int(
-            controller_model.site_name2id(str(controller.ref_name))
-        )
+        controller_site_matches = [
+            index for index in range(int(controller_model.nsite))
+            if str(controller_model.site(index).name) == str(controller.ref_name)
+        ]
+        if len(controller_site_matches) != 1:
+            raise RuntimeError(
+                f"expected one OSC reference site {controller.ref_name!r}; "
+                f"found {controller_site_matches}"
+            )
+        controller_site_id = int(controller_site_matches[0])
         controller_site_rotation = np.asarray(
             controller_data.site_xmat[controller_site_id], dtype=float
         ).reshape(3, 3)
