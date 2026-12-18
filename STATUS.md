@@ -797,3 +797,10 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - **Evidence boundaries:** Seed 401 remains one illustrative MuJoCo/robosuite calibration trial; the aggregate calibration gate did not pass. Displayed slip numbers are recorded final-run metrics, not per-frame live counters. PME v0.4 statistics are a separate deterministic simulated one-dimensional benchmark. Cross-embodiment input data are synthetic offline CSV fixtures. No human-like sentience, OEM contract/customer, physical transfer, physical-hardware validation, or certified safety performance is claimed.
 - **Scope isolation:** no changes to PR #7 / `fix/ur5e-grasp-alignment` or `feat/lerobot-so101-adapter`. No other repository or parked branch was changed.
 - **Review handoff:** a follow-up append-only note will record the created PR number and URL after the review request is opened. The PR head is marked to skip the repository's separate default robosuite manipulation/calibration workflow; this dedicated offline workflow is the verification receipt for this presentation/CLI change.
+
+### 2026-12-18 — SHOWCASE SUPERCHARGE PR OPENED
+
+- Opened [PR #13 — Supercharge Fure README, CLI, and offline visual showcase](https://github.com/bio-ctrl/fure-robotics/pull/13) from `feat/supercharge-fure-showcase` into `main`.
+- PR #13 is open and unmerged for review. The implementation and artifact evidence are recorded in the preceding 2026-12-18 ledger entry. The successful dedicated offline workflow is [run 50379525930](https://github.com/bio-ctrl/fure-robotics/actions/runs/50379525930), with output [artifact 17263432321](https://github.com/bio-ctrl/fure-robotics/actions/runs/50379525930/artifacts/17263432321).
+- The PR head carries the `[skip ci]` convention so GitHub does not trigger the repository's separate robosuite manipulation/calibration PR workflow. The dedicated offline workflow completed the full repository compile, Ruff, pytest, CLI, and visual export checks. No manipulation simulation was run for this showcase upgrade.
+- PR #7 / `fix/ur5e-grasp-alignment` and `feat/lerobot-so101-adapter` remain untouched.
