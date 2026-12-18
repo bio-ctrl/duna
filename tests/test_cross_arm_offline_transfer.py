@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from experiments.cross_arm_offline_transfer import run_benchmark
+from experiments.cross_arm_offline_transfer import render_summary, run_benchmark
 
 DATA = ROOT / "experiments" / "data" / "cross_arm"
 
@@ -66,3 +66,12 @@ def test_transfer_benchmark_has_no_live_or_actuation_interface():
 
     assert module.offline_analysis_only is True
     assert module.actuation_authorized is False
+
+
+
+def test_terminal_summary_renders_current_and_insufficient_session_c_states():
+    normal = render_summary(run_benchmark(DATA))
+    noisy = render_summary(run_benchmark(DATA, high_noise=True))
+    assert "v2 CURRENT" in normal
+    assert "INSUFFICIENT_EVIDENCE" in noisy
+    assert "actuation_authorized=False" in normal
