@@ -126,11 +126,11 @@ def normalize_row(row: Mapping[str, Any], embodiment: str) -> OfflineTelemetryFr
     expected = set(schema.values())
     received = set(row)
     missing = sorted(expected - received)
-    extra = sorted(received - expected)
+    extra = sorted(map(str, received - expected))
     if missing:
         raise ValueError(f"missing required telemetry fields: {', '.join(missing)}")
     if extra:
-        raise ValueError(f"unexpected telemetry fields rejected by strict schema: {', '.join(map(str, extra))}")
+        raise ValueError(f"unexpected telemetry fields rejected by strict schema: {', '.join(extra)}")
 
     timestamp = _number(row, schema["timestamp_s"], "timestamp_s")
     normal = _number(row, schema["normal_force_n"], "normal_force_n")
