@@ -1,0 +1,70 @@
+name: UR5e Robotiq85 Grasp Acquisition Validation
+
+on:
+  push:
+    branches:
+      - fix/ur5e-grasp-alignment
+    paths:
+      - "fure/adapters/robosuite.py"
+      - "experiments/robosuite_manipulation_showdown.py"
+      - "tests/**"
+      - ".github/workflows/ur5e-grasp-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ur5e-grasp-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Fure robotics dependencies
+        run: python -m pip install -e ".[robotics,dev]"
+      - name: Run full unit suite and lint
+        run: |
+          python -m compileall -q fure experiments tests
+          ruff check fure experiments tests
+          pytest -q
+      - name: Run paired UR5e / Robotiq85 grasp-acquisition trials
+        run: |
+          python experiments/robosuite_manipulation_showdown.py \
+            --ur5e-grasp-validation \
+            --output artifacts/ur5e_grasp_validation.json
+      - name: Verify Baseline and Fure contact + grasp gates
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("artifacts/ur5e_grasp_validation.json")
+          result = json.loads(path.read_text())
+          assert result["simulation_only"] is True
+          assert result["actuation_authorized"] is False
+          trials = result["trials"]
+          assert len(trials) == 6, len(trials)
+          assert {row["method"] for row in trials} == {"Baseline", "Fure"}
+          assert {row["seed"] for row in trials} == {11, 23, 37}
+          for row in trials:
+              assert row["robot"] == "UR5e"
+              assert row["gripper"] == "Robotiq85"
+              assert row["both_fingerpads_contacting_cube"] is True, row
+              assert row["robosuite_grasp_predicate"] is True, row
+              assert row["grasp_acquired"] is True, row
+              assert row["actuation_authorized"] is False
+          print("Six paired UR5e trials passed both Robotiq pad-contact and robosuite grasp-predicate gates.")
+          PY
+      - name: Upload UR5e grasp validation artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ur5e-robotiq85-grasp-validation
+          path: artifacts/ur5e_grasp_validation.json
+          if-no-files-found: ignore
+          retention-days: 30

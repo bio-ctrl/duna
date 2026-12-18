@@ -293,6 +293,229 @@ def gripper_fingerpad_frame_diagnostics(
     }
 
 
+
+def _unit_vector(value: Any, label: str) -> np.ndarray:
+    vector = np.asarray(value, dtype=float)
+    if vector.shape != (3,) or not np.all(np.isfinite(vector)):
+        raise ValueError(f"{label} must be a finite 3D vector")
+    norm = float(np.linalg.norm(vector))
+    if norm <= 1e-8:
+        raise ValueError(f"{label} must be nonzero")
+    return vector / norm
+
+
+def rotation_to_axis_angle_vector(rotation: Any) -> np.ndarray:
+    """Convert a proper world-frame rotation matrix to an axis-angle vector."""
+    matrix = np.asarray(rotation, dtype=float)
+    if matrix.shape != (3, 3) or not np.all(np.isfinite(matrix)):
+        raise ValueError("rotation must be a finite 3x3 matrix")
+    if not np.allclose(matrix.T @ matrix, np.eye(3), atol=1e-5):
+        raise ValueError("rotation matrix must be orthonormal")
+    if not np.isclose(np.linalg.det(matrix), 1.0, atol=1e-5):
+        raise ValueError("rotation matrix must have determinant +1")
+    cosine = float(np.clip((np.trace(matrix) - 1.0) * 0.5, -1.0, 1.0))
+    angle = float(np.arccos(cosine))
+    if angle <= 1e-8:
+        return np.zeros(3, dtype=float)
+    if np.pi - angle <= 1e-5:
+        eigenvalues, eigenvectors = np.linalg.eig(matrix)
+        axis_index = int(np.argmin(np.abs(eigenvalues - 1.0)))
+        axis = np.real(eigenvectors[:, axis_index])
+        axis_norm = float(np.linalg.norm(axis))
+        if axis_norm <= 1e-8:
+            raise RuntimeError("could not resolve near-180-degree rotation axis")
+        axis /= axis_norm
+        return axis * angle
+    axis = np.array([
+        matrix[2, 1] - matrix[1, 2],
+        matrix[0, 2] - matrix[2, 0],
+        matrix[1, 0] - matrix[0, 1],
+    ]) / (2.0 * np.sin(angle))
+    return axis * angle
+
+
+def geometry_derived_top_down_pad_frame(
+    *,
+    current_opening_axis_world: Any,
+    current_extension_axis_world: Any,
+    current_pad_frame_rotation_world: Any,
+    cube_rotation_world: Any,
+    table_normal_world: Any,
+) -> dict[str, Any]:
+    """Build a top-down pad frame from the live cube and support-plane geometry.
+
+    The cube's horizontal collision axes and the support-plane normal are
+    geometrical *axes*, not signed directions. Their signs are selected to
+    minimize rotation from the current pad frame, avoiding artificial
+    180-degree flips for symmetric finger-pad geometry.
+    """
+    opening_current = _unit_vector(current_opening_axis_world, "current opening axis")
+    extension_current = _unit_vector(current_extension_axis_world, "current extension axis")
+    current_frame = np.asarray(current_pad_frame_rotation_world, dtype=float)
+    cube_rotation = np.asarray(cube_rotation_world, dtype=float)
+    if current_frame.shape != (3, 3) or cube_rotation.shape != (3, 3):
+        raise ValueError("pad frame and cube rotation must be 3x3 matrices")
+    if not np.all(np.isfinite(current_frame)) or not np.all(np.isfinite(cube_rotation)):
+        raise ValueError("pad frame and cube rotation must be finite")
+    table_normal = _unit_vector(table_normal_world, "table normal")
+
+    projected_axes: list[tuple[float, int, np.ndarray]] = []
+    for axis_index in range(3):
+        axis = cube_rotation[:, axis_index]
+        projected = axis - float(np.dot(axis, table_normal)) * table_normal
+        norm = float(np.linalg.norm(projected))
+        if norm <= 1e-8:
+            continue
+        projected /= norm
+        projected_axes.append((abs(float(np.dot(projected, opening_current))), axis_index, projected))
+    if not projected_axes:
+        raise RuntimeError("cube collision geometry has no axis in the support plane")
+    opening_score, cube_axis_index, opening_target = max(
+        projected_axes, key=lambda item: item[0]
+    )
+    if opening_score <= 1e-6:
+        raise RuntimeError(
+            "no cube collision axis in the support plane aligns with the finger opening axis"
+        )
+    if float(np.dot(opening_target, opening_current)) < 0.0:
+        opening_target = -opening_target
+
+    extension_target = table_normal.copy()
+    if float(np.dot(extension_target, extension_current)) < 0.0:
+        extension_target = -extension_target
+
+    extension_target -= float(np.dot(extension_target, opening_target)) * opening_target
+    extension_target = _unit_vector(extension_target, "projected table-normal axis")
+    pad_y = _unit_vector(np.cross(extension_target, opening_target), "pad-frame y axis")
+    target_frame = np.column_stack((opening_target, pad_y, extension_target))
+
+    delta_rotation = target_frame @ current_frame.T
+    correction = rotation_to_axis_angle_vector(delta_rotation)
+    return {
+        "target_pad_frame_rotation_world": target_frame,
+        "target_opening_axis_world": opening_target,
+        "target_extension_axis_world": extension_target,
+        "selected_cube_local_axis_index": int(cube_axis_index),
+        "cube_axis_alignment_abs_dot": float(opening_score),
+        "opening_axis_sign_dot": float(np.dot(opening_target, opening_current)),
+        "extension_axis_sign_dot": float(np.dot(extension_target, extension_current)),
+        "current_to_target_pad_rotation_world": delta_rotation,
+        "current_to_target_pad_rotation_vector_world": correction,
+        "current_to_target_pad_rotation_angle_rad": float(np.linalg.norm(correction)),
+    }
+
+
+def gripper_top_down_alignment_plan(
+    env: Any,
+    cube_body_id: int,
+) -> dict[str, Any]:
+    """Derive a top-down Robotiq pad pose from live table and cube collision geometry.
+
+    No robot-specific quaternion, axis sign, or fixed world-axis correction is
+    hardcoded. The returned target orientation is expressed for the OSC
+    controller's live grip_site reference frame.
+    """
+    diagnostics = gripper_fingerpad_frame_diagnostics(env)
+    model = env.sim.model._model
+    data = env.sim.data._data
+
+    gravity = _unit_vector(model.opt.gravity, "MuJoCo gravity vector")
+    up_world = -gravity
+
+    table_candidates = []
+    for geom_id in range(int(model.ngeom)):
+        name = str(model.geom(geom_id).name).lower()
+        if "table" not in name or "collision" not in name:
+            continue
+        size = np.asarray(model.geom_size[geom_id], dtype=float)
+        rotation = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)
+        thickness_axis = int(np.argmin(size))
+        normal = rotation[:, thickness_axis]
+        score = abs(float(np.dot(normal, up_world)))
+        table_candidates.append((score, geom_id, name, normal, rotation, size))
+    if not table_candidates:
+        raise RuntimeError("no table collision geom was available for support-plane estimation")
+    _, table_geom_id, table_geom_name, normal, table_rotation, table_size = max(
+        table_candidates, key=lambda item: item[0]
+    )
+    support_normal = _unit_vector(normal, "table collision normal")
+    if float(np.dot(support_normal, up_world)) < 0.0:
+        support_normal = -support_normal
+
+    cube_geoms = []
+    for geom_id in range(int(model.ngeom)):
+        if int(model.geom_bodyid[geom_id]) != int(cube_body_id):
+            continue
+        name = str(model.geom(geom_id).name)
+        if "vis" in name.lower():
+            continue
+        cube_geoms.append((
+            geom_id,
+            name,
+            np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3),
+            np.asarray(data.geom_xpos[geom_id], dtype=float),
+            np.asarray(model.geom_size[geom_id], dtype=float),
+        ))
+    if not cube_geoms:
+        raise RuntimeError("cube body has no non-visual collision geom for grasp planning")
+    cube_geom_id, cube_geom_name, cube_rotation, cube_position, cube_size = cube_geoms[0]
+
+    frame_plan = geometry_derived_top_down_pad_frame(
+        current_opening_axis_world=diagnostics["fingerpad_opening_axis_world"],
+        current_extension_axis_world=diagnostics["fingerpad_extension_axis_world"],
+        current_pad_frame_rotation_world=diagnostics["fingerpad_frame_rotation_world"],
+        cube_rotation_world=cube_rotation,
+        table_normal_world=support_normal,
+    )
+    grip_rotation = np.asarray(diagnostics["grip_site_rotation_world"], dtype=float)
+    grip_to_pad = np.asarray(
+        diagnostics["grip_to_fingerpad_frame_rotation"], dtype=float
+    )
+    target_grip_rotation = (
+        np.asarray(frame_plan["target_pad_frame_rotation_world"], dtype=float)
+        @ grip_to_pad.T
+    )
+    grip_rotation_delta = target_grip_rotation @ grip_rotation.T
+    grip_rotation_vector = rotation_to_axis_angle_vector(grip_rotation_delta)
+
+    # Project the box half-extents onto the measured support normal.
+    cube_half_extent_along_normal = float(sum(
+        abs(float(np.dot(cube_rotation[:, index], support_normal))) * float(cube_size[index])
+        for index in range(3)
+    ))
+    pad_long_half_extent = float(
+        np.asarray(diagnostics["left_fingerpad_size_local"], dtype=float)[
+            int(diagnostics["fingerpad_long_local_axis_index"])
+        ]
+    )
+    pad_small_half_extent = float(
+        np.min(np.asarray(diagnostics["left_fingerpad_size_local"], dtype=float))
+    )
+
+    return {
+        **diagnostics,
+        **frame_plan,
+        "table_geom_name": str(model.geom(table_geom_id).name),
+        "table_geom_position_world": np.asarray(data.geom_xpos[table_geom_id], dtype=float),
+        "table_geom_rotation_world": table_rotation,
+        "table_geom_size_local": table_size,
+        "support_normal_world": support_normal,
+        "cube_geom_id": int(cube_geom_id),
+        "cube_geom_name": cube_geom_name,
+        "cube_geom_position_world": cube_position,
+        "cube_geom_rotation_world": cube_rotation,
+        "cube_geom_size_local": cube_size,
+        "cube_half_extent_along_support_normal_m": cube_half_extent_along_normal,
+        "pad_long_half_extent_m": pad_long_half_extent,
+        "pad_small_half_extent_m": pad_small_half_extent,
+        "target_grip_site_rotation_world": target_grip_rotation,
+        "current_to_target_grip_rotation_world": grip_rotation_delta,
+        "current_to_target_grip_rotation_vector_world": grip_rotation_vector,
+        "current_to_target_grip_rotation_angle_rad": float(np.linalg.norm(grip_rotation_vector)),
+        "simulation_only": True,
+        "actuation_authorized": False,
+    }
+
 def gripper_fingerpad_alignment_delta(
     env: Any,
     eef_position: Any,
@@ -300,41 +523,110 @@ def gripper_fingerpad_alignment_delta(
     desired_opening_axis: Any = (0.0, 1.0, 0.0),
     desired_extension_axis: Any = (0.0, 0.0, -1.0),
 ) -> np.ndarray:
-    """Return a world-frame correction derived from live finger-pad geometry.
+    """Compute the historical world-frame pad alignment delta.
 
-    Desired axes are task inputs, not learned from an evaluation outcome.
-    Callers should derive them from the task support plane and object geometry.
-    The returned rotation vector is compatible with world-frame OSC_POSE input.
+    Kept behavior-compatible for the original Panda callers and tests. The
+    UR5e grasp path uses gripper_top_down_alignment_plan instead.
     """
-    diagnostics = gripper_fingerpad_frame_diagnostics(env, eef_position)
-    current_frame = np.asarray(diagnostics["fingerpad_frame_rotation_world"], dtype=float)
+    eef = np.asarray(eef_position, dtype=float)
     opening_target = np.asarray(desired_opening_axis, dtype=float)
     extension_target = np.asarray(desired_extension_axis, dtype=float)
     if (
-        opening_target.shape != (3,)
+        eef.shape != (3,)
+        or opening_target.shape != (3,)
         or extension_target.shape != (3,)
+        or not np.all(np.isfinite(eef))
         or not np.all(np.isfinite(opening_target))
         or not np.all(np.isfinite(extension_target))
     ):
-        raise ValueError("desired axes must be finite three-dimensional vectors")
+        raise ValueError("EEF and desired axes must be finite three-dimensional vectors")
 
-    opening_norm = float(np.linalg.norm(opening_target))
-    extension_norm = float(np.linalg.norm(extension_target))
-    if opening_norm <= 1e-8 or extension_norm <= 1e-8:
+    model = env.sim.model._model
+    data = env.sim.data._data
+    candidates = [
+        (index, str(model.geom(index).name))
+        for index in range(int(model.ngeom))
+        if (
+            "finger" in str(model.geom(index).name).lower()
+            and "pad" in str(model.geom(index).name).lower()
+            and "collision" in str(model.geom(index).name).lower()
+        )
+    ]
+    left = next(
+        (
+            item for item in candidates
+            if "left_fingerpad" in item[1].lower()
+            or "finger1_pad" in item[1].lower()
+        ),
+        None,
+    )
+    right = next(
+        (
+            item for item in candidates
+            if "right_fingerpad" in item[1].lower()
+            or "finger2_pad" in item[1].lower()
+        ),
+        None,
+    )
+    if left is None or right is None:
+        raise RuntimeError("could not identify both left and right finger-pad collision geoms")
+
+    left_position = np.asarray(data.geom_xpos[left[0]], dtype=float)
+    right_position = np.asarray(data.geom_xpos[right[0]], dtype=float)
+    midpoint = 0.5 * (left_position + right_position)
+    opening = right_position - left_position
+
+    left_size = np.asarray(model.geom_size[left[0]], dtype=float)
+    right_size = np.asarray(model.geom_size[right[0]], dtype=float)
+    left_rotation = np.asarray(data.geom_xmat[left[0]], dtype=float).reshape(3, 3)
+    right_rotation = np.asarray(data.geom_xmat[right[0]], dtype=float).reshape(3, 3)
+    left_long_axis = int(np.argmax(left_size))
+    right_long_axis = int(np.argmax(right_size))
+    if left_long_axis != right_long_axis:
+        raise RuntimeError("left and right finger-pad long axes do not match")
+    extension_left = left_rotation[:, left_long_axis]
+    extension_right = right_rotation[:, right_long_axis]
+    if float(np.dot(extension_left, extension_right)) < 0.0:
+        extension_right = -extension_right
+    extension = extension_left + extension_right
+    extension_norm = float(np.linalg.norm(extension))
+    if extension_norm <= 1e-8:
+        raise RuntimeError("finger-pad geometry does not define a stable extension axis")
+    extension = extension / extension_norm
+
+    midpoint_from_eef = midpoint - eef
+    if float(np.linalg.norm(midpoint_from_eef)) > 1e-8:
+        if float(np.dot(extension, midpoint_from_eef)) < 0.0:
+            extension = -extension
+
+    opening_norm = float(np.linalg.norm(opening))
+    if opening_norm <= 1e-8:
+        raise RuntimeError("finger-pad geometry does not define a stable opening axis")
+    opening = opening / opening_norm
+    extension = extension - float(np.dot(extension, opening)) * opening
+    extension_norm = float(np.linalg.norm(extension))
+    if extension_norm <= 1e-8:
+        raise RuntimeError("finger-pad opening and extension axes are degenerate")
+    extension = extension / extension_norm
+
+    opening_target_norm = float(np.linalg.norm(opening_target))
+    extension_target_norm = float(np.linalg.norm(extension_target))
+    if opening_target_norm <= 1e-8 or extension_target_norm <= 1e-8:
         raise ValueError("desired axes must be nonzero")
-    opening_target = opening_target / opening_norm
-    extension_target = extension_target / extension_norm
+    opening_target = opening_target / opening_target_norm
+    extension_target = extension_target / extension_target_norm
     extension_target = (
         extension_target
         - float(np.dot(extension_target, opening_target)) * opening_target
     )
-    extension_norm = float(np.linalg.norm(extension_target))
-    if extension_norm <= 1e-8:
+    extension_target_norm = float(np.linalg.norm(extension_target))
+    if extension_target_norm <= 1e-8:
         raise ValueError("desired opening and extension axes must not be parallel")
-    extension_target = extension_target / extension_norm
+    extension_target = extension_target / extension_target_norm
 
+    current_y = np.cross(extension, opening)
     target_y = np.cross(extension_target, opening_target)
-    target_y /= np.linalg.norm(target_y)
+    current_frame = np.column_stack((opening, current_y, extension))
     target_frame = np.column_stack((opening_target, target_y, extension_target))
     rotation_delta = target_frame @ current_frame.T
 

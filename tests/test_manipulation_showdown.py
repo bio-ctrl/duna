@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 
 from fure.benchmarks.manipulation_showdown import (
     relative_slip_distance,
@@ -309,3 +310,84 @@ def test_coulomb_grip_helpers_reject_nonphysical_inputs():
         coulomb_grip_margin_ratio(0.0, 0.12, 22.3)
     with pytest.raises(ValueError, match="finite"):
         upward_acceleration_boundary_m_s2(0.15, 0.12, float("nan"))
+
+
+def test_geometry_derived_top_down_frame_preserves_unoriented_axis_signs():
+    from fure.adapters.robosuite import geometry_derived_top_down_pad_frame
+
+    current_opening = np.array([0.0, -1.0, 0.0])
+    current_extension = np.array([0.0, 0.0, 1.0])
+    current_y = np.cross(current_extension, current_opening)
+    current_frame = np.column_stack((current_opening, current_y, current_extension))
+
+    plan = geometry_derived_top_down_pad_frame(
+        current_opening_axis_world=current_opening,
+        current_extension_axis_world=current_extension,
+        current_pad_frame_rotation_world=current_frame,
+        cube_rotation_world=np.eye(3),
+        table_normal_world=[0.0, 0.0, 1.0],
+    )
+
+    assert plan["selected_cube_local_axis_index"] == 1
+    assert plan["opening_axis_sign_dot"] == pytest.approx(1.0)
+    assert plan["extension_axis_sign_dot"] == pytest.approx(1.0)
+    assert plan["current_to_target_pad_rotation_angle_rad"] == pytest.approx(0.0, abs=1e-7)
+    assert np.asarray(plan["target_opening_axis_world"]) == pytest.approx(current_opening)
+    assert np.asarray(plan["target_extension_axis_world"]) == pytest.approx(current_extension)
+
+
+def test_geometry_derived_top_down_frame_uses_cube_axis_and_table_normal():
+    from fure.adapters.robosuite import geometry_derived_top_down_pad_frame
+
+    current_opening = np.array([0.0, -1.0, 0.0])
+    current_extension = np.array([0.0, 0.0, 1.0])
+    current_frame = np.column_stack((
+        current_opening,
+        np.cross(current_extension, current_opening),
+        current_extension,
+    ))
+    angle = np.deg2rad(6.0)
+    cube_rotation = np.array([
+        [np.cos(angle), -np.sin(angle), 0.0],
+        [np.sin(angle), np.cos(angle), 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    table_normal = np.array([0.0, 0.0, 1.0])
+
+    plan = geometry_derived_top_down_pad_frame(
+        current_opening_axis_world=current_opening,
+        current_extension_axis_world=current_extension,
+        current_pad_frame_rotation_world=current_frame,
+        cube_rotation_world=cube_rotation,
+        table_normal_world=table_normal,
+    )
+
+    target = np.asarray(plan["target_pad_frame_rotation_world"])
+    assert plan["selected_cube_local_axis_index"] == 1
+    assert plan["cube_axis_alignment_abs_dot"] > 0.99
+    assert plan["current_to_target_pad_rotation_angle_rad"] < np.deg2rad(10.0)
+    assert np.allclose(target.T @ target, np.eye(3), atol=1e-7)
+    assert np.linalg.det(target) == pytest.approx(1.0, abs=1e-7)
+    assert np.dot(plan["target_extension_axis_world"], table_normal) == pytest.approx(1.0)
+    assert np.dot(plan["target_opening_axis_world"], current_opening) > 0.99
+
+
+def test_geometry_derived_top_down_frame_rejects_degenerate_cube_plane_axes():
+    from fure.adapters.robosuite import geometry_derived_top_down_pad_frame
+
+    current_opening = np.array([1.0, 0.0, 0.0])
+    current_extension = np.array([0.0, 0.0, 1.0])
+    current_frame = np.column_stack((
+        current_opening,
+        np.cross(current_extension, current_opening),
+        current_extension,
+    ))
+    with pytest.raises(RuntimeError, match="no cube collision axis"):
+        geometry_derived_top_down_pad_frame(
+            current_opening_axis_world=current_opening,
+            current_extension_axis_world=current_extension,
+            current_pad_frame_rotation_world=current_frame,
+            cube_rotation_world=np.eye(3),
+            table_normal_world=[1.0, 0.0, 0.0],
+        )
+
