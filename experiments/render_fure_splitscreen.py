@@ -10,15 +10,18 @@ import json
 import math
 import tempfile
 from pathlib import Path
+import sys
 from typing import Any, Iterable
 
 import imageio.v2 as imageio
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-# Running this file by path puts its own directory, not the repository root,
-# at sys.path[0]. Import the sibling experiment module directly so both the
-# CLI and pytest's namespace-package import work in a clean checkout.
+# Expose the sibling experiment module for both direct CLI execution and
+# pytest imports through the repository's implicit experiments namespace.
+_EXPERIMENTS_DIR = str(Path(__file__).resolve().parent)
+if _EXPERIMENTS_DIR not in sys.path:
+    sys.path.insert(0, _EXPERIMENTS_DIR)
 from robosuite_manipulation_showdown import run_trial
 
 VIDEO_WIDTH = 1920
