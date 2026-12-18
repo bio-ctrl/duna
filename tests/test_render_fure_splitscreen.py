@@ -1,7 +1,16 @@
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import imageio.v2 as imageio
 import numpy as np
+
+# pytest's console entry point may add tests/ but not the repository root.
+# Add the root explicitly so experiments resolves as a namespace package.
+REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
+if REPOSITORY_ROOT not in sys.path:
+    sys.path.insert(0, REPOSITORY_ROOT)
 
 from experiments.render_fure_splitscreen import (
     compose_split_frame,
