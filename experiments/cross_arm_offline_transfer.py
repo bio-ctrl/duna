@@ -303,7 +303,10 @@ def render_summary(result: dict[str, Any]) -> str:
             f"{metrics['normal_force_mean_n']:.3f} N",
             f"{metrics['friction_proxy_mean']:.3f}",
             event,
-            item.get("final_memory_status", item["memory_status"]),
+            (
+                item["final_memory_status"]
+                if "final_memory_status" in item else item["memory_status"]
+            ),
         ))
     widths = [max(len(headers[i]), *(len(row[i]) for row in rows)) for i in range(len(headers))]
     separator = "+-" + "-+-".join("-" * width for width in widths) + "-+"
