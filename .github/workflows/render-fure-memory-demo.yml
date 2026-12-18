@@ -4,6 +4,13 @@ name: Render Fure Hardware Reveal Film
 # simulation job, which is outside this media post-processor's scope.
 # Offline media post-processing only; never runs a robot or simulator.
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/render-fure-memory-demo.yml"
+      - "experiments/render_fure_physical_memory_demo.py"
+      - "tests/test_render_fure_physical_memory_demo.py"
   push:
     branches:
       - feat/supercharge-fure-showcase
@@ -128,6 +135,7 @@ jobs:
           PY
 
       - name: Publish the generated GIF preview for README
+        if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
