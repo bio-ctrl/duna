@@ -1684,6 +1684,40 @@ def _ur5e_controller_reference_pose(env: Any) -> tuple[Any, int, str, np.ndarray
     return controller, site_id, site_name, position, rotation
 
 
+def _ur5e_position_delta_for_gripper_command(
+    target_position_world: Any,
+    achieved_position_world: Any,
+    desired_goal_position_world: Any | None,
+    *,
+    gripper_command: float,
+) -> tuple[np.ndarray, str]:
+    """Match position deltas to robosuite's gripper-coupled OSC update mode.
+
+    In robosuite 1.5.2 CompositeController chooses the arm OSC update mode
+    using the final full-action element. For UR5e / Robotiq85 this is the
+    gripper command: positive selects desired and zero/negative selects
+    achieved. The reference position used to compute the delta must match
+    that mode or errors will be repeatedly accumulated during a close.
+    """
+    target = np.asarray(target_position_world, dtype=float)
+    achieved = np.asarray(achieved_position_world, dtype=float)
+    if (
+        target.shape != (3,)
+        or achieved.shape != (3,)
+        or not np.all(np.isfinite(target))
+        or not np.all(np.isfinite(achieved))
+    ):
+        raise ValueError("target and achieved positions must be finite 3D vectors")
+
+    if float(gripper_command) > 0.0 and desired_goal_position_world is not None:
+        desired = np.asarray(desired_goal_position_world, dtype=float)
+        if desired.shape != (3,) or not np.all(np.isfinite(desired)):
+            raise ValueError("desired goal position must be a finite 3D vector")
+        return target - desired, "desired"
+
+    return target - achieved, "achieved"
+
+
 def _ur5e_gripper_position_action(
     env: Any,
     target_pad_midpoint_world: np.ndarray,
@@ -1706,7 +1740,13 @@ def _ur5e_gripper_position_action(
     target_grip_position = (
         np.asarray(target_pad_midpoint_world, dtype=float) - pad_offset
     )
-    position_delta = target_grip_position - grip_position
+    desired_goal_position = getattr(controller, "goal_pos", None)
+    position_delta, _osc_update_mode = _ur5e_position_delta_for_gripper_command(
+        target_grip_position,
+        grip_position,
+        desired_goal_position,
+        gripper_command=gripper_command,
+    )
 
     action = np.zeros(int(env.action_dim), dtype=float)
     if action.size != 7:
