@@ -1,4 +1,4 @@
-name: Render Fure Physical Memory Ops UI v2
+name: Render Fure Hardware Reveal Film
 # This branch is validated by this offline-only workflow. The repository-wide
 # pull_request workflow also starts a separate robosuite manipulation/calibration
 # simulation job, which is outside this media post-processor's scope.
@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - feat/supercharge-fure-showcase
+      - feat/optimus-reveal-grade
     paths:
       - ".github/workflows/render-fure-memory-demo.yml"
       - "experiments/render_fure_physical_memory_demo.py"
