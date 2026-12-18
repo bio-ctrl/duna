@@ -6,6 +6,7 @@ from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+from PIL import Image
 
 REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
 if REPOSITORY_ROOT not in sys.path:
@@ -56,6 +57,7 @@ def test_composers_produce_both_exact_aspect_ratios() -> None:
     assert tall.shape == (PORTRAIT_SIZE[1], PORTRAIT_SIZE[0], 3)
     assert wide.dtype == np.uint8
     assert tall.dtype == np.uint8
+    assert not np.array_equal(wide[120:990, 20:680], np.zeros_like(wide[120:990, 20:680]))
     assert SIMULATION_ONLY is True
     assert ACTUATION_AUTHORIZED is False
 
@@ -90,6 +92,7 @@ def test_dual_mp4_render_dimensions_frame_counts_and_json_safety(tmp_path: Path)
     output_wide = tmp_path / "fure_physical_memory_os_demo_16x9.mp4"
     output_tall = tmp_path / "fure_physical_memory_os_demo_9x16.mp4"
     output_json = tmp_path / "fure_physical_memory_os_demo.json"
+    output_gif = tmp_path / "fure_physical_memory_os_demo_preview.gif"
     frames = [
         np.full((1080, 1920, 3), value, dtype=np.uint8)
         for value in (20, 45, 70)
@@ -110,10 +113,11 @@ def test_dual_mp4_render_dimensions_frame_counts_and_json_safety(tmp_path: Path)
     source_json.write_text(json.dumps(_metrics()), encoding="utf-8")
 
     result = render(
-        source_mp4, source_json, output_wide, output_tall, output_json
+        source_mp4, source_json, output_wide, output_tall, output_json, output_gif
     )
     assert output_wide.is_file() and output_wide.stat().st_size > 512
     assert output_tall.is_file() and output_tall.stat().st_size > 512
+    assert output_gif.is_file() and 0 < output_gif.stat().st_size < 5_000_000
     assert b"ftyp" in output_wide.read_bytes()[:64]
     assert b"ftyp" in output_tall.read_bytes()[:64]
 
@@ -134,7 +138,19 @@ def test_dual_mp4_render_dimensions_frame_counts_and_json_safety(tmp_path: Path)
     assert result["simulation_only"] is True
     assert result["actuation_authorized"] is False
     assert saved["simulation_only"] is True
+    assert saved["offline_analysis_only"] is True
     assert saved["actuation_authorized"] is False
+    assert saved["preview_gif"]["width"] == 480
+    assert saved["preview_gif"]["height"] == 270
+    assert saved["preview_gif"]["size_bytes"] < 5_000_000
+    with Image.open(output_gif) as preview:
+        assert preview.format == "GIF"
+        assert preview.size == (480, 270)
+        assert preview.n_frames == saved["preview_gif"]["frames"]
+    assert len(saved["preview_gif_frame_safety"]) == saved["preview_gif"]["frames"]
+    assert all(row["simulation_only"] is True for row in saved["preview_gif_frame_safety"])
+    assert all(row["offline_analysis_only"] is True for row in saved["preview_gif_frame_safety"])
+    assert all(row["actuation_authorized"] is False for row in saved["preview_gif_frame_safety"])
     assert saved["videos"]["16x9"]["width"] == 1920
     assert saved["videos"]["16x9"]["height"] == 1080
     assert saved["videos"]["9x16"]["width"] == 1080
@@ -143,6 +159,7 @@ def test_dual_mp4_render_dimensions_frame_counts_and_json_safety(tmp_path: Path)
     assert saved["videos"]["9x16"]["frames"] == len(frames)
     assert len(saved["frame_safety"]) == len(frames)
     assert all(row["simulation_only"] is True for row in saved["frame_safety"])
+    assert all(row["offline_analysis_only"] is True for row in saved["frame_safety"])
     assert all(row["actuation_authorized"] is False for row in saved["frame_safety"])
     assert saved["recorded_results"]["memory_status_transitions"] == [
         "CURRENT", "STALE", "CURRENT"
