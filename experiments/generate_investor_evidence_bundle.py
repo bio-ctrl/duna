@@ -9,11 +9,14 @@ import re
 import sys
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from experiments.cross_arm_offline_transfer import run_benchmark
 
 offline_analysis_only = True
 actuation_authorized = False
-ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "INVESTOR_EVIDENCE_BUNDLE.json"
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
