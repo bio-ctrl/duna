@@ -1,4 +1,7 @@
 name: Render Fure Physical Memory Ops UI v2
+# This branch is validated by this offline-only workflow. The repository-wide
+# pull_request workflow also starts a separate robosuite manipulation/calibration
+# simulation job, which is outside this media post-processor's scope.
 # Offline media post-processing only; never runs a robot or simulator.
 on:
   push:
