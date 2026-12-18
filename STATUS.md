@@ -750,3 +750,15 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 3. Convert the proposed Fure physical-memory evaluation into a lab-reviewable protocol with explicit payload, speed, workspace, stop conditions, logging, and no-actuation defaults.
 4. Build a milestone-based 18–24 month budget and test whether $3M–$5M is justified; retain $6M only if specific additional milestones require it.
 5. Send the IRVL outreach only after the evidence links and email wording have been checked; record any reply or meeting as a separate dated ledger entry.
+
+
+
+### 2026-12-18 — UR5E FINAL CI RECEIPT RECORDED; GRASP GATE NOT PASSED
+
+- **Branch:** `fix/ur5e-grasp-alignment`. This is a diagnostic branch only; no merge to `main` is implied or requested.
+- **CI receipt:** the latest completed validation reported `python -m compileall` PASS, Ruff PASS, and pytest PASS (**77 tests passed**). This records the completed static/unit-test checks only.
+- **Paired simulation gate:** six UR5e / Robotiq85 trials (Baseline and Fure across seeds 11, 23, and 37) completed with **2/6 successful grasps overall**. The required six-of-six gate was not met. The result remains a failed validation gate, not a successful transfer or reliability claim.
+- **Safety boundary:** all six trials remained `simulation_only=True` and `actuation_authorized=False`. No physical robot was connected and no physical actuation or physical grasp is claimed.
+- **Repository isolation:** this work was confined to `fix/ur5e-grasp-alignment`. No edits were made to `main`, `bio-ctrl/EGS`, `bio-ctrl/ceres`, or `bio-ctrl/clymene`.
+- **Evidence limitation:** the 77-test receipt and 2/6 simulation outcome are recorded as separate outcomes; passing unit tests do not override the failed grasp gate. No further UR5e control changes are authorized by this entry.
+- **Next state:** retain this branch as an archived diagnostic record. Any future robotics work must use a separately reviewed, non-actuating scope; this ledger entry does not authorize hardware operation.
