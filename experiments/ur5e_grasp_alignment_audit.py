@@ -118,6 +118,18 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
             controller_data.site_xpos[controller_site_id], dtype=float
         )
 
+        robot_sim = env.robots[0].sim
+        robot_model = robot_sim.model._model
+        robot_data = robot_sim.data._data
+        robot_eef_site_id = int(env.robots[0].eef_site_id["right"])
+        robot_eef_site_name = str(robot_model.site(robot_eef_site_id).name)
+        robot_eef_site_rotation = np.asarray(
+            robot_data.site_xmat[robot_eef_site_id], dtype=float
+        ).reshape(3, 3)
+        robot_eef_site_position = np.asarray(
+            robot_data.site_xpos[robot_eef_site_id], dtype=float
+        )
+
         model = env.sim.model._model
         data = env.sim.data._data
         cube_body_id = int(env.cube_body_id)
@@ -262,6 +274,22 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
                 "controller_reference_site_id": controller_site_id,
                 "controller_reference_site_position_world": controller_site_position,
                 "controller_reference_site_rotation_world": controller_site_rotation,
+                "robot_eef_site_id": robot_eef_site_id,
+                "robot_eef_site_name": robot_eef_site_name,
+                "robot_eef_site_position_world": robot_eef_site_position,
+                "robot_eef_site_rotation_world": robot_eef_site_rotation,
+                "robot0_eef_quat_site_vs_robot_eef_site_matrix_error_rad": _orientation_error(
+                    robot_eef_site_rotation, site_rotation_from_observation
+                ),
+                "robot_eef_site_vs_osc_reference_rotation_difference_rad": _orientation_error(
+                    robot_eef_site_rotation, controller_site_rotation
+                ),
+                "robot_eef_site_vs_osc_reference_position_difference_m": float(np.linalg.norm(
+                    robot_eef_site_position - controller_site_position
+                )),
+                "robot0_eef_pos_vs_robot_eef_site_position_error_m": float(np.linalg.norm(
+                    np.asarray(reset_eef_position) - robot_eef_site_position
+                )),
                 "robot0_eef_quat_site_vs_osc_reference_matrix_error_rad": _orientation_error(
                     controller_site_rotation, site_rotation_from_observation
                 ),
