@@ -1,1 +1,1 @@
-"""Adapters for external robotics and simulation data sources."""
+"""Adapters for offline analysis of previously recorded robotics data only."""

@@ -84,6 +84,22 @@ actuation_authorized=False
 
 Insufficient samples are not silently treated as valid evidence. Review flags are informational prompts for a human to inspect the source data; they do not direct or authorize physical actions.
 
+## Cross-embodiment offline data SDK
+
+The offline ingest adapter normalizes previously recorded, curated CSV/JSON exports for Franka Panda, UR5e, and LeRobot SO-101 into a canonical `OfflineTelemetryFrame`. The profiles are Fure-defined export contracts, not native vendor SDK bindings. Unknown fields and command/actuation payloads are rejected.
+
+Read the [OEM and university lab integration guide](docs/OEM_INTEGRATION_GUIDE.md) for schemas, units, provenance requirements, and lifecycle semantics.
+
+Run the deterministic synthetic-fixture transfer benchmark:
+
+```bash
+python experiments/cross_arm_offline_transfer.py
+python experiments/cross_arm_offline_transfer.py --high-noise
+python experiments/generate_investor_evidence_bundle.py
+```
+
+The cross-arm examples are synthetic, offline-only acceptance fixtures—not physical recordings or evidence of real cross-robot transfer. The generated bundle explicitly reports `offline_analysis_only=True`, `actuation_authorized=False`, and `physical_hardware_validation=False`.
+
 ## Start here
 
 1. Read [STATUS.md](STATUS.md) — authoritative project state, roadmap, dates, and append-only execution ledger.
