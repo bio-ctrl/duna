@@ -7,25 +7,35 @@ from pathlib import Path
 import imageio.v2 as imageio
 import numpy as np
 
-# The pytest console entry point may omit the repository root from sys.path.
 REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
 if REPOSITORY_ROOT not in sys.path:
     sys.path.insert(0, REPOSITORY_ROOT)
 
 from experiments.render_fure_physical_memory_demo import (
-    BANNER,
-    LEFT_TITLE,
-    RIGHT_TITLE,
-    compose_frame,
+    ACTUATION_AUTHORIZED,
+    LANDSCAPE_SIZE,
+    PORTRAIT_SIZE,
+    SIMULATION_ONLY,
+    _state_sequence,
+    _validate_source,
+    compose_landscape_frame,
+    compose_portrait_frame,
     render,
 )
 
 
 def _metrics() -> dict:
     return {
-        "video": {"width": 1920, "height": 1080, "fps": 2},
-        "scenario": {"seed": 401, "environment": "robosuite Lift", "robot": "Panda"},
-        "baseline": {"post_perturbation_slip_mm": 3.1345, "actuation_authorized": False},
+        "video": {"width": 1920, "height": 1080, "fps": 20},
+        "scenario": {
+            "seed": 401,
+            "environment": "robosuite Lift",
+            "robot": "Panda",
+        },
+        "baseline": {
+            "post_perturbation_slip_mm": 3.1345,
+            "actuation_authorized": False,
+        },
         "fure": {
             "post_perturbation_slip_mm": 0.6707,
             "memory_status_transitions": ["CURRENT", "STALE", "CURRENT"],
@@ -37,45 +47,61 @@ def _metrics() -> dict:
     }
 
 
-def test_frame_dimensions_and_hud_safety_flags() -> None:
+def test_composers_produce_both_exact_aspect_ratios() -> None:
     source = np.zeros((1080, 1920, 3), dtype=np.uint8)
-    frame = compose_frame(
-        source,
-        frame_index=1,
-        total_frames=3,
-        states=["CURRENT", "STALE", "CURRENT"],
-        baseline_slip_mm=3.1345,
-        fure_slip_mm=0.6707,
-    )
-    assert frame.shape == (1080, 1920, 3)
-    assert frame.dtype == np.uint8
-    assert "SIMULATION + OFFLINE BENCHMARK" in BANNER
-    assert LEFT_TITLE.startswith("WITHOUT FURE")
-    assert RIGHT_TITLE.startswith("WITH FURE")
+    wide = compose_landscape_frame(source, frame_index=1, total_frames=3)
+    tall = compose_portrait_frame(source, frame_index=1, total_frames=3)
+
+    assert wide.shape == (LANDSCAPE_SIZE[1], LANDSCAPE_SIZE[0], 3)
+    assert tall.shape == (PORTRAIT_SIZE[1], PORTRAIT_SIZE[0], 3)
+    assert wide.dtype == np.uint8
+    assert tall.dtype == np.uint8
+    assert SIMULATION_ONLY is True
+    assert ACTUATION_AUTHORIZED is False
 
 
-def test_state_sequence_and_source_validation() -> None:
-    from experiments.render_fure_physical_memory_demo import _state_sequence, _validate_source
-
+def test_source_validation_fails_closed_and_limits_evidence() -> None:
     metrics = _metrics()
     _validate_source(metrics)
     assert _state_sequence(metrics) == ["CURRENT", "STALE", "CURRENT"]
-    metrics["fure"]["actuation_authorized"] = True
+
+    unsafe = _metrics()
+    unsafe["fure"]["actuation_authorized"] = True
     try:
-        _validate_source(metrics)
+        _validate_source(unsafe)
     except ValueError:
         pass
     else:
         raise AssertionError("actuation_authorized=True must fail closed")
 
+    unverified = _metrics()
+    unverified["baseline"]["post_perturbation_slip_mm"] = 99.0
+    try:
+        _validate_source(unverified)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unverified Seed 401 measurements must be rejected")
 
-def test_offline_mp4_render_and_json_flags(tmp_path) -> None:
+
+def test_dual_mp4_render_dimensions_frame_counts_and_json_safety(tmp_path: Path) -> None:
     source_mp4 = tmp_path / "source.mp4"
     source_json = tmp_path / "source.json"
-    output_mp4 = tmp_path / "fure_physical_memory_os_demo.mp4"
+    output_wide = tmp_path / "fure_physical_memory_os_demo_16x9.mp4"
+    output_tall = tmp_path / "fure_physical_memory_os_demo_9x16.mp4"
     output_json = tmp_path / "fure_physical_memory_os_demo.json"
-    frames = [np.full((1080, 1920, 3), value, dtype=np.uint8) for value in (20, 45)]
-    writer = imageio.get_writer(str(source_mp4), fps=2, codec="libx264", macro_block_size=1)
+    frames = [
+        np.full((1080, 1920, 3), value, dtype=np.uint8)
+        for value in (20, 45, 70)
+    ]
+
+    writer = imageio.get_writer(
+        str(source_mp4),
+        fps=20,
+        codec="libx264",
+        macro_block_size=1,
+        ffmpeg_log_level="error",
+    )
     try:
         for frame in frames:
             writer.append_data(frame)
@@ -83,17 +109,47 @@ def test_offline_mp4_render_and_json_flags(tmp_path) -> None:
         writer.close()
     source_json.write_text(json.dumps(_metrics()), encoding="utf-8")
 
-    result = render(source_mp4, source_json, output_mp4, output_json)
-    assert output_mp4.is_file() and output_mp4.stat().st_size > 512
-    assert b"ftyp" in output_mp4.read_bytes()[:64]
-    reader = imageio.get_reader(str(output_mp4))
-    try:
-        assert reader.get_data(0).shape == (1080, 1920, 3)
-    finally:
-        reader.close()
+    result = render(
+        source_mp4, source_json, output_wide, output_tall, output_json
+    )
+    assert output_wide.is_file() and output_wide.stat().st_size > 512
+    assert output_tall.is_file() and output_tall.stat().st_size > 512
+    assert b"ftyp" in output_wide.read_bytes()[:64]
+    assert b"ftyp" in output_tall.read_bytes()[:64]
+
+    expected = {
+        output_wide: (1080, 1920, 3),
+        output_tall: (1920, 1080, 3),
+    }
+    for path, shape in expected.items():
+        reader = imageio.get_reader(str(path))
+        try:
+            assert reader.count_frames() == len(frames)
+            assert reader.get_data(0).shape == shape
+            assert int(reader.get_meta_data()["fps"]) == 20
+        finally:
+            reader.close()
 
     saved = json.loads(output_json.read_text(encoding="utf-8"))
     assert result["simulation_only"] is True
     assert result["actuation_authorized"] is False
-    assert all(item["simulation_only"] is True for item in saved["frame_safety"])
-    assert all(item["actuation_authorized"] is False for item in saved["frame_safety"])
+    assert saved["simulation_only"] is True
+    assert saved["actuation_authorized"] is False
+    assert saved["videos"]["16x9"]["width"] == 1920
+    assert saved["videos"]["16x9"]["height"] == 1080
+    assert saved["videos"]["9x16"]["width"] == 1080
+    assert saved["videos"]["9x16"]["height"] == 1920
+    assert saved["videos"]["16x9"]["frames"] == len(frames)
+    assert saved["videos"]["9x16"]["frames"] == len(frames)
+    assert len(saved["frame_safety"]) == len(frames)
+    assert all(row["simulation_only"] is True for row in saved["frame_safety"])
+    assert all(row["actuation_authorized"] is False for row in saved["frame_safety"])
+    assert saved["recorded_results"]["memory_status_transitions"] == [
+        "CURRENT", "STALE", "CURRENT"
+    ]
+    assert saved["cross_embodiment"]["offline_schema_benchmark"] == [
+        "Panda", "SO-101", "UR5e"
+    ]
+    assert saved["cross_embodiment"]["humanoid_status"] == (
+        "future target only; not validated"
+    )

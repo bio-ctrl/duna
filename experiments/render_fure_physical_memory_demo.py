@@ -1,8 +1,8 @@
-"""Offline post-processor for the recorded Seed 401 split-screen video.
+"""Render a dark 3-column Fure Ops HUD from an existing Seed 401 video.
 
-This module only reads an existing MP4/JSON artifact and adds presentation
-overlays. It does not import or execute any simulator, controller, robot SDK,
-or hardware interface. Every rendered frame is explicitly simulation-only.
+Media-only post-processing: this module reads a previously rendered MP4 and
+its JSON metrics. It does not import or execute a simulator, controller,
+robot SDK, driver, or hardware interface. Outputs are simulation-only.
 """
 from __future__ import annotations
 
@@ -15,183 +15,466 @@ import imageio.v2 as imageio
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH = 1920
-HEIGHT = 1080
-FPS_DEFAULT = 20
+FPS = 20
+SOURCE_WIDTH = 1920
+SOURCE_HEIGHT = 1080
+LANDSCAPE_SIZE = (1920, 1080)
+PORTRAIT_SIZE = (1080, 1920)
+
 SIMULATION_ONLY = True
 ACTUATION_AUTHORIZED = False
-BANNER = (
-    "FURE ROBOTICS — PHYSICAL MEMORY ENGINE | "
-    "HARDWARE-AGNOSTIC TACTILE SAFETY (SIMULATION + OFFLINE BENCHMARK)"
+
+BASELINE_SLIP_MM = 3.1345
+FURE_SLIP_MM = 0.6707
+SLIP_REDUCTION_PCT = (1.0 - FURE_SLIP_MM / BASELINE_SLIP_MM) * 100.0
+PME_V04_PROBES = (4, 12)
+PME_V04_HIGH_NOISE_ERROR_PCT = (1.587, 5.284)
+
+BG = "#080C14"
+TOPBAR = "#0B0F19"
+PANEL = "#131A2A"
+PANEL_ALT = "#192337"
+BORDER = "#283449"
+WHITE = "#F3F6FC"
+MUTED = "#98A7BC"
+SUBTLE = "#68788F"
+RED = "#EF4444"
+GREEN = "#10B981"
+CYAN = "#5BD6E6"
+AMBER = "#F5B84B"
+
+BRAND = "FURE ROBOTICS // PHYSICAL MEMORY ENGINE v0.4"
+SCHEMA_PILL = "SCHEMA TARGETS: PANDA | SO-101 | UR5e | HUMANOID*"
+SAFETY_BADGE = "ACTUATION: FAIL-CLOSED [FALSE] | SIM-ONLY"
+PIPELINE = (
+    "GENTLE CONTACT SENSE",
+    "RESIDUAL INVALIDATION (STALE)",
+    "BOUNDED PROBE & UPDATE",
 )
-LEFT_TITLE = "WITHOUT FURE — Fixed Baseline / No Physical Memory"
-RIGHT_TITLE = "WITH FURE — Versioned Physical Memory + Fail-Closed Safety"
-TICKER = (
-    "PME v0.4: 4 vs 12 probes [-66.7%] | 1.587% vs 5.284% error | "
-    "Offline Schema Transfer Benchmark: Panda → SO-101 → UR5e "
-    "[Synthetic / Offline; not physical transfer evidence]"
-)
-DARK = (8, 15, 27)
-WHITE = (244, 248, 252)
-MUTED = (174, 188, 204)
-CYAN = (72, 205, 220)
-GREEN = (82, 205, 145)
-AMBER = (245, 185, 75)
-RED = (238, 100, 100)
+STATE_LABELS = ("v1 CURRENT", "ANOMALY: STALE", "v2 CURRENT")
+
+
+def _rgb(value: str) -> tuple[int, int, int]:
+    value = value.lstrip("#")
+    return tuple(int(value[index:index + 2], 16) for index in (0, 2, 4))
 
 
 def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
-    paths = (
-        ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
-        if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+    path = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     )
-    for path in paths:
-        try:
-            return ImageFont.truetype(path, size=size)
-        except OSError:
-            pass
-    return ImageFont.load_default()
+    try:
+        return ImageFont.truetype(path, size=size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def _rounded(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    fill: str,
+    radius: int = 16,
+    outline: str | None = None,
+    width: int = 1,
+) -> None:
+    draw.rounded_rectangle(
+        box,
+        radius=radius,
+        fill=_rgb(fill),
+        outline=_rgb(outline) if outline else None,
+        width=width,
+    )
+
+
+def _label(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int, int],
+    text: str,
+    size: int,
+    color: str = WHITE,
+    bold: bool = False,
+) -> None:
+    draw.text(xy, text, font=_font(size, bold), fill=_rgb(color))
+
+
+def _fit_video(source: np.ndarray, size: tuple[int, int]) -> Image.Image:
+    frame = Image.fromarray(source, mode="RGB")
+    target_w, target_h = size
+    scale = min(target_w / frame.width, target_h / frame.height)
+    resized = frame.resize(
+        (max(1, int(frame.width * scale)), max(1, int(frame.height * scale))),
+        Image.Resampling.LANCZOS,
+    )
+    canvas = Image.new("RGB", size, _rgb("#05070C"))
+    canvas.paste(
+        resized,
+        ((target_w - resized.width) // 2, (target_h - resized.height) // 2),
+    )
+    return canvas
 
 
 def _validate_source(metrics: dict[str, Any]) -> None:
     if metrics.get("scenario", {}).get("seed") != 401:
         raise ValueError("input metrics must describe the recorded Seed 401 trial")
     video = metrics.get("video", {})
-    if (video.get("width"), video.get("height")) != (WIDTH, HEIGHT):
+    if (video.get("width"), video.get("height")) != (SOURCE_WIDTH, SOURCE_HEIGHT):
         raise ValueError("source video metadata must be 1920x1080")
     for panel in ("baseline", "fure"):
         record = metrics.get(panel)
         if not isinstance(record, dict) or record.get("actuation_authorized") is not False:
             raise ValueError(f"{panel} must explicitly set actuation_authorized=False")
-    boundary = " ".join(metrics.get("evidence_boundary", [] )).lower()
+    baseline = float(metrics["baseline"]["post_perturbation_slip_mm"])
+    fure = float(metrics["fure"]["post_perturbation_slip_mm"])
+    if round(baseline, 4) != BASELINE_SLIP_MM:
+        raise ValueError(
+            "Seed 401 baseline slip does not round to the verified four-decimal "
+            f"value {BASELINE_SLIP_MM:.4f} mm (source={baseline:.12f} mm)"
+        )
+    if round(fure, 4) != FURE_SLIP_MM:
+        raise ValueError(
+            "Seed 401 Fure slip does not round to the verified four-decimal "
+            f"value {FURE_SLIP_MM:.4f} mm (source={fure:.12f} mm)"
+        )
+    boundary = " ".join(metrics.get("evidence_boundary", [])).lower()
     if "simulation" not in boundary or "physical robot" not in boundary:
         raise ValueError("source metrics must disclose simulation-only provenance")
 
 
 def _state_sequence(metrics: dict[str, Any]) -> list[str]:
-    states = metrics.get("fure", {}).get("memory_status_transitions", [])
-    normalized = [str(state).upper() for state in states]
-    if not normalized:
-        normalized = ["CURRENT"]
-    # Keep this as a sequence summary; source JSON does not provide event times.
-    return normalized
+    states = [str(item).upper() for item in metrics.get("fure", {}).get(
+        "memory_status_transitions", []
+    )]
+    expected = ["CURRENT", "STALE", "CURRENT"]
+    if states[:3] != expected:
+        raise ValueError("Seed 401 memory sequence must be CURRENT -> STALE -> CURRENT")
+    return expected
 
 
-def compose_frame(
+def _state_slot(frame_index: int, total_frames: int) -> int:
+    # The source JSON contains ordered transition labels but no event timestamps.
+    # This is an editorial sequence animation, not event-time synchronization.
+    return min(2, (frame_index * 3) // max(total_frames, 1))
+
+
+def _draw_landscape_header(draw: ImageDraw.ImageDraw) -> None:
+    draw.rectangle((0, 0, 1920, 104), fill=_rgb(TOPBAR))
+    _label(draw, (30, 13), BRAND, 27, WHITE, True)
+    _rounded(draw, (640, 19, 1390, 62), PANEL_ALT, 12, BORDER)
+    _label(draw, (660, 31), SCHEMA_PILL, 16, CYAN, True)
+    _rounded(draw, (1410, 19, 1890, 62), "#10372D", 12, "#1B7058")
+    _label(draw, (1427, 31), SAFETY_BADGE, 15, GREEN, True)
+    _label(
+        draw, (32, 74),
+        "GENTLE, ADAPTIVE TACTILE INTUITION  /  OFFLINE REPLAY  /  NO PHYSICAL HARDWARE VALIDATION",
+        14, MUTED, True,
+    )
+
+
+def _draw_landscape_video(
+    canvas: Image.Image,
+    source: np.ndarray,
+    baseline_slip: float,
+    fure_slip: float,
+) -> None:
+    draw = ImageDraw.Draw(canvas)
+    x, y, w, h = 28, 120, 650, 874
+    _rounded(draw, (x, y, x + w, y + h), PANEL, 18, BORDER)
+    _label(draw, (x + 22, y + 20), "01  /  RECORDED SIMULATION", 17, CYAN, True)
+    _label(draw, (x + 22, y + 52), "Seed 401 · MuJoCo / robosuite · Panda Lift", 15, MUTED)
+    _rounded(draw, (x + 18, y + 92, x + w - 18, y + 462), "#05070C", 10, BORDER)
+    video = _fit_video(source, (w - 44, 330))
+    canvas.paste(video, (x + 22, y + 112))
+    draw = ImageDraw.Draw(canvas)
+    _label(draw, (x + 22, y + 475), "SPLIT-SCREEN REPLAY", 13, SUBTLE, True)
+
+    gap = 12
+    card_w = (w - 44 - gap) // 2
+    card_y = y + 510
+    _rounded(draw, (x + 18, card_y, x + 18 + card_w, card_y + 132), "#2A171D", 12, "#69313A")
+    _label(draw, (x + 32, card_y + 16), "WITHOUT FURE", 16, RED, True)
+    _label(draw, (x + 32, card_y + 42), "Blind Policy", 14, MUTED)
+    _label(draw, (x + 32, card_y + 78), f"{baseline_slip:.4f} mm", 25, WHITE, True)
+    _label(draw, (x + 32, card_y + 108), "RECORDED FINAL SLIP", 10, "#F6A0A0", True)
+
+    right_x = x + 18 + card_w + gap
+    _rounded(draw, (right_x, card_y, right_x + card_w, card_y + 132), "#102A24", 12, "#236C55")
+    _label(draw, (right_x + 14, card_y + 16), "WITH FURE", 16, GREEN, True)
+    _label(draw, (right_x + 14, card_y + 42), "Gentle Adaptive Memory", 13, MUTED)
+    _label(draw, (right_x + 14, card_y + 78), f"{fure_slip:.4f} mm", 25, WHITE, True)
+    _label(draw, (right_x + 14, card_y + 108), f"-{SLIP_REDUCTION_PCT:.1f}% VS BASELINE", 10, GREEN, True)
+
+    _label(draw, (x + 22, y + 672), "SOURCE DISCLOSURE", 12, AMBER, True)
+    _label(draw, (x + 22, y + 698), "One illustrative calibration trial; aggregate gate did not pass.", 12, MUTED)
+    _label(draw, (x + 22, y + 721), "Slip figures are recorded final metrics, not live counters.", 12, MUTED)
+    _label(draw, (x + 22, y + 754), "Contact-wrench values are simulator proxies, not calibrated sensor data.", 11, MUTED)
+
+
+def _draw_bar(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    width: int,
+    fraction: float,
+    color: str,
+) -> None:
+    _rounded(draw, (x, y, x + width, y + 11), "#273348", 6)
+    fill_width = max(3, int(width * min(max(fraction, 0.0), 1.0)))
+    _rounded(draw, (x, y, x + fill_width, y + 11), color, 6)
+
+
+def _draw_landscape_telemetry(canvas: Image.Image) -> None:
+    draw = ImageDraw.Draw(canvas)
+    x, y, w, h = 696, 120, 590, 874
+    _rounded(draw, (x, y, x + w, y + h), PANEL, 18, BORDER)
+    _label(draw, (x + 22, y + 20), "02  /  STRUCTURED TELEMETRY", 17, CYAN, True)
+    _label(draw, (x + 22, y + 52), "VERIFIED RECORDED RESULTS + PME v0.4 BENCHMARK", 12, MUTED, True)
+
+    rows = [
+        (y + 92, "MEMORY_STATE", "v1 CURRENT  →  ANOMALY: STALE  →  v2 CURRENT"),
+        (y + 238, "BASELINE_SLIP (RECORDED)", "3.1345 mm"),
+        (y + 356, "FURE_SLIP (RECORDED)", f"0.6707 mm   /   -{SLIP_REDUCTION_PCT:.1f}%"),
+        (y + 474, "PROBE_EFFICIENCY (PME v0.4)", "4 vs 12 episodes   /   -66.7%"),
+        (y + 592, "HIGH_NOISE_ERROR (PME v0.4)", "1.587% vs 5.284%"),
+        (y + 710, "ACTUATION_GATE", "LOCKED  [FALSE]"),
+    ]
+    row_height = 106
+    for idx, (row_y, key, value) in enumerate(rows):
+        _rounded(draw, (x + 16, row_y, x + w - 16, row_y + row_height), PANEL_ALT, 11)
+        _label(draw, (x + 32, row_y + 13), key, 12, SUBTLE, True)
+        value_color = GREEN if idx in (2, 3, 4, 5) else (RED if idx == 1 else WHITE)
+        value_size = 17 if idx != 0 else 14
+        _label(draw, (x + 32, row_y + 38), value, value_size, value_color, True)
+        if idx == 1:
+            _draw_bar(draw, x + 32, row_y + 78, w - 96, 1.0, RED)
+        elif idx == 2:
+            _draw_bar(draw, x + 32, row_y + 78, w - 96, FURE_SLIP_MM / BASELINE_SLIP_MM, GREEN)
+
+    _label(draw, (x + 22, y + 832), "Slip = Seed 401 simulation • PME metrics = repeated-session benchmark", 10, MUTED)
+
+
+def _draw_pipeline_landscape(
+    canvas: Image.Image,
+    active_slot: int,
+) -> None:
+    draw = ImageDraw.Draw(canvas)
+    x, y, w, h = 1304, 120, 588, 874
+    _rounded(draw, (x, y, x + w, y + h), PANEL, 18, BORDER)
+    _label(draw, (x + 22, y + 20), "03  /  STATE + EMBODIMENT PIPELINE", 17, CYAN, True)
+    _label(draw, (x + 22, y + 52), "ORDERED STATE SUMMARY · NOT EVENT-TIMESTAMPED", 11, MUTED, True)
+
+    node_x = x + 22
+    node_w = w - 44
+    node_y = [y + 92, y + 192, y + 292]
+    node_colors = [CYAN, AMBER, GREEN]
+    for idx, (ny, title, color) in enumerate(zip(node_y, PIPELINE, node_colors)):
+        active = idx == active_slot
+        fill = "#173B48" if active and idx == 0 else (
+            "#40341D" if active and idx == 1 else (
+                "#143B30" if active else PANEL_ALT
+            )
+        )
+        _rounded(draw, (node_x, ny, node_x + node_w, ny + 72), fill, 12, color if active else BORDER, 2 if active else 1)
+        _label(draw, (node_x + 16, ny + 12), f"[{idx + 1}]  {title}", 15, color if active else WHITE, True)
+        _label(draw, (node_x + 16, ny + 43), STATE_LABELS[idx], 11, color if active else MUTED, True)
+        if idx < 2:
+            draw.line((x + w // 2, ny + 72, x + w // 2, ny + 98), fill=_rgb(BORDER), width=3)
+
+    _label(draw, (x + 22, y + 394), "UNIVERSAL MEMORY SCHEMA · OFFLINE BENCHMARK SCOPE", 12, CYAN, True)
+    _rounded(draw, (x + 20, y + 424, x + w - 20, y + 480), "#102638", 10, "#28536D")
+    _label(draw, (x + 34, y + 442), "FURE CANONICAL PHYSICAL MEMORY SCHEMA", 15, WHITE, True)
+    _label(draw, (x + 22, y + 498), "BENCHMARKED SYNTHETIC FIXTURE PATH", 10, SUBTLE, True)
+
+    entries = [
+        ("FRANKA PANDA", "OFFLINE FIXTURE", GREEN),
+        ("LEROBOT SO-101", "OFFLINE FIXTURE", GREEN),
+        ("UR5e", "OFFLINE FIXTURE", GREEN),
+        ("HUMANOIDS", "TARGET ONLY · UNVERIFIED", AMBER),
+    ]
+    entry_y = y + 528
+    for idx, (name, status, color) in enumerate(entries):
+        col = idx % 2
+        row = idx // 2
+        ex = x + 22 + col * 270
+        ey = entry_y + row * 70
+        _rounded(draw, (ex, ey, ex + 254, ey + 56), PANEL_ALT, 10, BORDER)
+        _label(draw, (ex + 12, ey + 8), name, 12, WHITE, True)
+        _label(draw, (ex + 12, ey + 31), status, 9, color, True)
+
+    _label(draw, (x + 22, y + 684), "Panda → SO-101 → UR5e: synthetic/offline schema benchmark.", 10, MUTED)
+    _label(draw, (x + 22, y + 706), "No physical transfer or humanoid compatibility is validated.", 10, MUTED)
+    _label(draw, (x + 22, y + 744), "Sequence lighting is editorial; source has no event timestamps.", 10, AMBER)
+
+
+def compose_landscape_frame(
     source: np.ndarray,
     *,
     frame_index: int,
     total_frames: int,
-    states: list[str],
-    baseline_slip_mm: float,
-    fure_slip_mm: float,
 ) -> np.ndarray:
-    """Add truthful editorial overlays to one previously rendered RGB frame."""
-    array = np.asarray(source)
-    if array.shape != (HEIGHT, WIDTH, 3) or array.dtype != np.uint8:
+    if source.shape != (SOURCE_HEIGHT, SOURCE_WIDTH, 3) or source.dtype != np.uint8:
         raise ValueError("source frame must be uint8 RGB with shape (1080, 1920, 3)")
-    image = Image.fromarray(array, mode="RGB").convert("RGBA")
-    draw = ImageDraw.Draw(image)
+    canvas = Image.new("RGB", LANDSCAPE_SIZE, _rgb(BG))
+    draw = ImageDraw.Draw(canvas)
+    _draw_landscape_header(draw)
+    _draw_landscape_video(canvas, source, BASELINE_SLIP_MM, FURE_SLIP_MM)
+    _draw_landscape_telemetry(canvas)
+    _draw_pipeline_landscape(canvas, _state_slot(frame_index, total_frames))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, 1010, 1920, 1080), fill=_rgb(TOPBAR))
+    _label(draw, (30, 1022), "simulation_only=True    |    actuation_authorized=False", 15, GREEN, True)
+    _label(draw, (1110, 1024), "* HUMANOID = FUTURE TARGET ONLY · NOT VALIDATED", 12, AMBER, True)
+    return np.asarray(canvas, dtype=np.uint8)
 
-    # The source footage remains visible; only its existing header/footer bands
-    # are covered by new editorial labels.
-    draw.rectangle((0, 0, WIDTH, 72), fill=DARK + (255,))
-    draw.text((30, 18), BANNER, font=_font(25, True), fill=WHITE)
 
-    draw.rectangle((0, 72, WIDTH // 2, 132), fill=(17, 29, 45, 255))
-    draw.rectangle((WIDTH // 2, 72, WIDTH, 132), fill=(17, 29, 45, 255))
-    draw.text((24, 88), LEFT_TITLE, font=_font(22, True), fill=WHITE)
-    draw.text((984, 88), RIGHT_TITLE, font=_font(22, True), fill=WHITE)
+def _draw_portrait_header(draw: ImageDraw.ImageDraw) -> None:
+    draw.rectangle((0, 0, 1080, 172), fill=_rgb(TOPBAR))
+    _label(draw, (34, 18), "FURE ROBOTICS", 25, WHITE, True)
+    _label(draw, (34, 51), "PHYSICAL MEMORY ENGINE v0.4", 19, CYAN, True)
+    _rounded(draw, (34, 88, 1046, 124), PANEL_ALT, 10, BORDER)
+    _label(draw, (52, 98), SCHEMA_PILL, 15, CYAN, True)
+    _rounded(draw, (34, 132, 1046, 162), "#10372D", 9, "#1B7058")
+    _label(draw, (52, 139), SAFETY_BADGE, 14, GREEN, True)
 
-    draw.rounded_rectangle((26, 142, 330, 190), radius=12, fill=(80, 28, 32, 238))
-    draw.text((42, 154), "NO MEMORY / BLIND REUSE", font=_font(18, True), fill=RED)
-    draw.rounded_rectangle((970, 142, 1330, 190), radius=12, fill=(18, 64, 51, 238))
-    draw.text((988, 154), "ACTUATION LOCK: FALSE", font=_font(18, True), fill=GREEN)
 
-    # Slip values are final measured values from the original run JSON, not
-    # fabricated per-frame live counters.
-    draw.text(
-        (30, 202),
-        f"RECORDED FINAL SLIP: {baseline_slip_mm:.2f} mm",
-        font=_font(20, True),
-        fill=AMBER,
-    )
-    draw.text(
-        (984, 202),
-        f"RECORDED FINAL SLIP: {fure_slip_mm:.2f} mm",
-        font=_font(20, True),
-        fill=GREEN,
-    )
-    draw.text(
-        (30, 234),
-        "CONTACT-WRENCH PROXY: SIMULATOR-DERIVED; NOT CALIBRATED SENSOR DATA",
-        font=_font(14, True),
-        fill=AMBER,
-    )
-    draw.text(
-        (984, 234),
-        "CONTACT-WRENCH PROXY: OFFLINE DISPLAY ONLY",
-        font=_font(14, True),
-        fill=CYAN,
-    )
+def _draw_portrait_video(
+    canvas: Image.Image,
+    source: np.ndarray,
+) -> None:
+    draw = ImageDraw.Draw(canvas)
+    x, y, w, h = 28, 184, 1024, 602
+    _rounded(draw, (x, y, x + w, y + h), PANEL, 17, BORDER)
+    _label(draw, (x + 20, y + 15), "01  /  RECORDED SEED 401 SIMULATION", 16, CYAN, True)
+    _label(draw, (x + 20, y + 42), "WITHOUT FURE · Blind Policy     |     WITH FURE · Gentle Adaptive Memory", 12, MUTED, True)
+    video = _fit_video(source, (950, 534))
+    canvas.paste(video, (x + 37, y + 66))
 
-    # State sequence is presented as an ordered summary because the source
-    # metrics preserve transition labels but not per-transition timestamps.
-    slot = min(len(states) - 1, (frame_index * len(states)) // max(total_frames, 1))
-    current = states[slot]
-    labels = ["v1 CURRENT", "ANOMALY: STALE", "v2 CURRENT"]
-    draw.rounded_rectangle((984, 270, 1435, 324), radius=10, fill=(14, 37, 55, 238))
-    draw.text((1000, 285), f"MEMORY SEQUENCE: {current}", font=_font(19, True), fill=CYAN)
-    draw.text((984, 332), " → ".join(labels), font=_font(17, True), fill=WHITE)
 
-    draw.rectangle((0, HEIGHT - 104, WIDTH, HEIGHT), fill=DARK + (255,))
-    draw.text((26, HEIGHT - 91), TICKER, font=_font(17, True), fill=WHITE)
-    draw.text(
-        (26, HEIGHT - 56),
-        "MuJoCo / robosuite Simulation  |  simulation_only=True  |  "
-        "actuation_authorized=False  |  Seed 401 illustrative calibration trial",
-        font=_font(17),
-        fill=GREEN,
-    )
-    draw.text(
-        (26, HEIGHT - 28),
-        "Not physical validation • not a certified safety function • "
-        "cross-arm ticker is synthetic/offline schema scope only",
-        font=_font(14),
-        fill=MUTED,
-    )
-    return np.asarray(image.convert("RGB"), dtype=np.uint8)
+def _draw_portrait_telemetry(canvas: Image.Image) -> None:
+    draw = ImageDraw.Draw(canvas)
+    x, y, w, h = 28, 800, 1024, 492
+    _rounded(draw, (x, y, x + w, y + h), PANEL, 17, BORDER)
+    _label(draw, (x + 20, y + 16), "02  /  STRUCTURED TELEMETRY", 16, CYAN, True)
+
+    data = [
+        ("MEMORY_STATE", "v1 CURRENT  →  ANOMALY: STALE  →  v2 CURRENT", CYAN),
+        ("BASELINE_SLIP (RECORDED)", "3.1345 mm", RED),
+        ("FURE_SLIP (RECORDED)", f"0.6707 mm   /   -{SLIP_REDUCTION_PCT:.1f}%", GREEN),
+        ("PROBE_EFFICIENCY (PME v0.4)", "4 vs 12 episodes   /   -66.7%", GREEN),
+        ("HIGH_NOISE_ERROR (PME v0.4)", "1.587% vs 5.284%", GREEN),
+        ("ACTUATION_GATE", "LOCKED  [FALSE]", GREEN),
+    ]
+    row_y = y + 54
+    row_h = 67
+    for idx, (key, value, color) in enumerate(data):
+        ry = row_y + idx * 69
+        _rounded(draw, (x + 16, ry, x + w - 16, ry + row_h - 4), PANEL_ALT, 9)
+        _label(draw, (x + 30, ry + 7), key, 10, SUBTLE, True)
+        _label(draw, (x + 30, ry + 29), value, 17 if idx != 0 else 14, color, True)
+
+
+def _draw_portrait_pipeline(canvas: Image.Image, active_slot: int) -> None:
+    draw = ImageDraw.Draw(canvas)
+    x, y, w, h = 28, 1306, 1024, 550
+    _rounded(draw, (x, y, x + w, y + h), PANEL, 17, BORDER)
+    _label(draw, (x + 20, y + 15), "03  /  STATE-MACHINE + UNIVERSAL SCHEMA", 16, CYAN, True)
+    _label(draw, (x + 20, y + 42), "SEQUENCE VISUALIZATION ONLY · NOT EVENT-TIMESTAMPED", 10, MUTED, True)
+
+    gap = 12
+    node_w = 314
+    for idx, title in enumerate(PIPELINE):
+        nx = x + 20 + idx * (node_w + gap)
+        active = idx == active_slot
+        color = (CYAN, AMBER, GREEN)[idx]
+        fill = ("#173B48", "#40341D", "#143B30")[idx] if active else PANEL_ALT
+        _rounded(draw, (nx, y + 74, nx + node_w, y + 178), fill, 11, color if active else BORDER, 2 if active else 1)
+        _label(draw, (nx + 12, y + 88), f"[{idx + 1}]  {title}", 12, color if active else WHITE, True)
+        _label(draw, (nx + 12, y + 129), STATE_LABELS[idx], 12, color if active else MUTED, True)
+
+    _label(draw, (x + 20, y + 199), "CANONICAL PHYSICAL MEMORY SCHEMA", 12, CYAN, True)
+    _rounded(draw, (x + 20, y + 226, x + w - 20, y + 272), "#102638", 9, "#28536D")
+    _label(draw, (x + 38, y + 240), "OFFLINE SCHEMA BENCHMARK  ·  PANDA → SO-101 → UR5e", 16, WHITE, True)
+
+    items = [
+        ("FRANKA PANDA", "SYNTHETIC FIXTURE", GREEN),
+        ("LEROBOT SO-101", "SYNTHETIC FIXTURE", GREEN),
+        ("UR5e", "SYNTHETIC FIXTURE", GREEN),
+        ("HUMANOIDS", "TARGET ONLY · UNVERIFIED", AMBER),
+    ]
+    cell_w = 476
+    for idx, (name, status, color) in enumerate(items):
+        col = idx % 2
+        row = idx // 2
+        ex = x + 20 + col * (cell_w + 12)
+        ey = y + 292 + row * 68
+        _rounded(draw, (ex, ey, ex + cell_w, ey + 56), PANEL_ALT, 9, BORDER)
+        _label(draw, (ex + 12, ey + 8), name, 12, WHITE, True)
+        _label(draw, (ex + 12, ey + 31), status, 10, color, True)
+
+    _label(draw, (x + 20, y + 438), "Synthetic/offline schema fixtures only; no physical transfer evidence.", 11, MUTED)
+    _label(draw, (x + 20, y + 462), "Humanoid support is an unvalidated future target.", 11, AMBER)
+
+
+def compose_portrait_frame(
+    source: np.ndarray,
+    *,
+    frame_index: int,
+    total_frames: int,
+) -> np.ndarray:
+    if source.shape != (SOURCE_HEIGHT, SOURCE_WIDTH, 3) or source.dtype != np.uint8:
+        raise ValueError("source frame must be uint8 RGB with shape (1080, 1920, 3)")
+    canvas = Image.new("RGB", PORTRAIT_SIZE, _rgb(BG))
+    draw = ImageDraw.Draw(canvas)
+    _draw_portrait_header(draw)
+    _draw_portrait_video(canvas, source)
+    _draw_portrait_telemetry(canvas)
+    _draw_portrait_pipeline(canvas, _state_slot(frame_index, total_frames))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, 1870, 1080, 1920), fill=_rgb(TOPBAR))
+    _label(draw, (28, 1881), "simulation_only=True  |  actuation_authorized=False", 13, GREEN, True)
+    return np.asarray(canvas, dtype=np.uint8)
 
 
 def render(
     input_mp4: Path,
     input_json: Path,
-    output_mp4: Path,
+    output_16x9: Path,
+    output_9x16: Path,
     output_json: Path,
 ) -> dict[str, Any]:
     metrics = json.loads(input_json.read_text(encoding="utf-8"))
     _validate_source(metrics)
     states = _state_sequence(metrics)
+    fps = FPS
     baseline_slip = float(metrics["baseline"]["post_perturbation_slip_mm"])
     fure_slip = float(metrics["fure"]["post_perturbation_slip_mm"])
 
+    output_16x9.parent.mkdir(parents=True, exist_ok=True)
+    output_9x16.parent.mkdir(parents=True, exist_ok=True)
+    output_json.parent.mkdir(parents=True, exist_ok=True)
     reader = imageio.get_reader(str(input_mp4))
-    output_mp4.parent.mkdir(parents=True, exist_ok=True)
-    writer = imageio.get_writer(
-        str(output_mp4), fps=int(metrics["video"].get("fps", FPS_DEFAULT)),
-        codec="libx264", quality=8, pixelformat="yuv420p",
-        macro_block_size=1, ffmpeg_log_level="error",
+    writer_wide = imageio.get_writer(
+        str(output_16x9), fps=fps, codec="libx264", quality=8,
+        pixelformat="yuv420p", macro_block_size=1, ffmpeg_log_level="error",
     )
+    writer_tall = imageio.get_writer(
+        str(output_9x16), fps=fps, codec="libx264", quality=8,
+        pixelformat="yuv420p", macro_block_size=1, ffmpeg_log_level="error",
+    )
+
     frame_count = 0
     frame_safety: list[dict[str, Any]] = []
     try:
-        count = int(reader.count_frames())
+        total_frames = int(reader.count_frames())
         for index, frame in enumerate(reader):
-            composed = compose_frame(
-                frame, frame_index=index, total_frames=count, states=states,
-                baseline_slip_mm=baseline_slip, fure_slip_mm=fure_slip,
+            wide = compose_landscape_frame(
+                frame, frame_index=index, total_frames=total_frames
             )
-            writer.append_data(composed)
+            tall = compose_portrait_frame(
+                frame, frame_index=index, total_frames=total_frames
+            )
+            writer_wide.append_data(wide)
+            writer_tall.append_data(tall)
             frame_safety.append({
                 "frame": index,
                 "simulation_only": SIMULATION_ONLY,
@@ -199,46 +482,75 @@ def render(
             })
             frame_count += 1
     finally:
-        writer.close()
+        writer_wide.close()
+        writer_tall.close()
         reader.close()
 
     if frame_count == 0:
         raise ValueError("source video contains no frames")
-    with output_mp4.open("rb") as stream:
-        if b"ftyp" not in stream.read(64):
-            raise RuntimeError("rendered output is not a valid MP4 container")
+    for output in (output_16x9, output_9x16):
+        with output.open("rb") as stream:
+            if b"ftyp" not in stream.read(64):
+                raise RuntimeError(f"rendered output is not a valid MP4: {output}")
 
     result = {
-        "artifact": output_mp4.name,
         "source_artifact": input_mp4.name,
-        "video": {
-            "width": WIDTH, "height": HEIGHT,
-            "fps": int(metrics["video"].get("fps", FPS_DEFAULT)),
-            "frames": frame_count, "codec": "H.264 / libx264",
+        "videos": {
+            "16x9": {
+                "artifact": output_16x9.name,
+                "width": LANDSCAPE_SIZE[0],
+                "height": LANDSCAPE_SIZE[1],
+                "fps": fps,
+                "frames": frame_count,
+                "codec": "H.264 / libx264",
+            },
+            "9x16": {
+                "artifact": output_9x16.name,
+                "width": PORTRAIT_SIZE[0],
+                "height": PORTRAIT_SIZE[1],
+                "fps": fps,
+                "frames": frame_count,
+                "codec": "H.264 / libx264",
+            },
         },
         "scenario": metrics["scenario"],
         "recorded_results": {
             "baseline_slip_mm": baseline_slip,
             "fure_slip_mm": fure_slip,
+            "slip_reduction_percent": round(SLIP_REDUCTION_PCT, 1),
             "memory_status_transitions": states,
         },
-        "cross_embodiment_ticker": {
-            "label": "Offline Schema Transfer Benchmark",
-            "embodiments": ["Panda", "SO-101", "UR5e"],
-            "evidence_type": "synthetic/offline schema scope; not physical transfer evidence",
+        "pme_v04_benchmark": {
+            "probe_episodes_fure": PME_V04_PROBES[0],
+            "probe_episodes_baseline": PME_V04_PROBES[1],
+            "probe_reduction_percent": 66.7,
+            "high_noise_error_percent_fure": PME_V04_HIGH_NOISE_ERROR_PCT[0],
+            "high_noise_error_percent_baseline": PME_V04_HIGH_NOISE_ERROR_PCT[1],
+            "scope": "repeated-session PME v0.4 benchmark; not Seed 401 metrics",
+        },
+        "cross_embodiment": {
+            "offline_schema_benchmark": ["Panda", "SO-101", "UR5e"],
+            "evidence_type": "synthetic/offline schema fixtures; not physical transfer evidence",
+            "humanoid_status": "future target only; not validated",
         },
         "simulation_only": SIMULATION_ONLY,
         "actuation_authorized": ACTUATION_AUTHORIZED,
         "frame_safety": frame_safety,
-        "evidence_boundary": metrics["evidence_boundary"] + [
-            "This upgraded MP4 is a post-processed replay of a previously rendered simulation artifact.",
-            "Displayed slip values are recorded final run metrics, not invented per-frame live counters.",
-            "Cross-embodiment ticker is an offline schema-scope disclosure, not a physical transfer result.",
-            "Every HUD frame sets simulation_only=True and actuation_authorized=False.",
+        "evidence_boundary": list(metrics["evidence_boundary"]) + [
+            "Both videos are post-processed replays of one previously rendered Seed 401 simulation artifact.",
+            "Seed 401 is one illustrative calibration trial; the aggregate calibration gate did not pass.",
+            "The slip values are recorded final run metrics, not per-frame live counters.",
+            "PME v0.4 probe and high-noise error figures are a separate repeated-session benchmark.",
+            "Cross-embodiment values refer only to synthetic/offline schema fixtures, not physical transfer.",
+            "Humanoid is a future schema target only; compatibility is not validated.",
+            "All output frames set simulation_only=True and actuation_authorized=False.",
+            "State-node lighting is an editorial sequence visualization; transition timestamps are not present.",
         ],
     }
-    output_json.parent.mkdir(parents=True, exist_ok=True)
-    output_json.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output_json.write_text(
+        json.dumps(result, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     return result
 
 
@@ -246,12 +558,26 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-mp4", type=Path, required=True)
     parser.add_argument("--input-json", type=Path, required=True)
-    parser.add_argument("--output-mp4", type=Path, default=Path("artifacts/fure_physical_memory_os_demo.mp4"))
-    parser.add_argument("--output-json", type=Path, default=Path("artifacts/fure_physical_memory_os_demo.json"))
+    parser.add_argument(
+        "--output-16x9", type=Path,
+        default=Path("artifacts/fure_physical_memory_os_demo_16x9.mp4"),
+    )
+    parser.add_argument(
+        "--output-9x16", type=Path,
+        default=Path("artifacts/fure_physical_memory_os_demo_9x16.mp4"),
+    )
+    parser.add_argument(
+        "--output-json", type=Path,
+        default=Path("artifacts/fure_physical_memory_os_demo.json"),
+    )
     args = parser.parse_args()
-    result = render(args.input_mp4, args.input_json, args.output_mp4, args.output_json)
-    print(json.dumps({k: v for k, v in result.items() if k != "frame_safety"}, indent=2))
-    print(f"MP4: {args.output_mp4}")
+    result = render(
+        args.input_mp4, args.input_json,
+        args.output_16x9, args.output_9x16, args.output_json,
+    )
+    print(json.dumps(result, indent=2))
+    print(f"16:9 MP4: {args.output_16x9}")
+    print(f"9:16 MP4: {args.output_9x16}")
     print(f"JSON: {args.output_json}")
 
 
