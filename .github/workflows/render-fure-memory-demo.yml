@@ -6,11 +6,15 @@ name: Render Fure Physical Memory Ops UI v2
 on:
   push:
     branches:
-      - feat/physical-memory-ops-ui-v2
+      - feat/supercharge-fure-showcase
     paths:
       - ".github/workflows/render-fure-memory-demo.yml"
       - "experiments/render_fure_physical_memory_demo.py"
+      - "fure/cli.py"
+      - "pyproject.toml"
+      - "README.md"
       - "tests/test_render_fure_physical_memory_demo.py"
+      - "tests/test_cli.py"
   workflow_dispatch:
 
 permissions:
@@ -42,6 +46,8 @@ jobs:
           python -m compileall -q fure experiments tests
           ruff check fure experiments tests
           pytest
+          fure-demo --benchmark
+          fure-demo --cross-arm
 
       - name: Download the existing recorded Seed 401 simulation artifact
         uses: actions/download-artifact@v4
@@ -65,7 +71,13 @@ jobs:
 
       - name: Render widescreen, vertical, and per-frame JSON safety ledger
         run: |
-          python experiments/render_fure_physical_memory_demo.py             --input-mp4 "${{ steps.source.outputs.video }}"             --input-json "${{ steps.source.outputs.metrics }}"             --output-16x9 artifacts/fure_physical_memory_os_demo_16x9.mp4             --output-9x16 artifacts/fure_physical_memory_os_demo_9x16.mp4             --output-json artifacts/fure_physical_memory_os_demo.json
+          python experiments/render_fure_physical_memory_demo.py \
+            --input-mp4 "${{ steps.source.outputs.video }}" \
+            --input-json "${{ steps.source.outputs.metrics }}" \
+            --output-16x9 artifacts/fure_physical_memory_os_demo_16x9.mp4 \
+            --output-9x16 artifacts/fure_physical_memory_os_demo_9x16.mp4 \
+            --output-preview-gif artifacts/fure_physical_memory_os_demo_preview.gif \
+            --output-json artifacts/fure_physical_memory_os_demo.json
 
       - name: Verify both MP4s, frame counts, dimensions, and fail-closed flags
         run: |
@@ -81,11 +93,25 @@ jobs:
               "9x16": (root / "fure_physical_memory_os_demo_9x16.mp4", (1920, 1080, 3)),
           }
           assert manifest["simulation_only"] is True
+          assert manifest["offline_analysis_only"] is True
           assert manifest["actuation_authorized"] is False
+          assert manifest["preview_gif"]["size_bytes"] < 5_000_000
+          assert len(manifest["preview_gif_frame_safety"]) == manifest["preview_gif"]["frames"]
+          assert all(row["simulation_only"] is True for row in manifest["preview_gif_frame_safety"])
+          assert all(row["offline_analysis_only"] is True for row in manifest["preview_gif_frame_safety"])
+          assert all(row["actuation_authorized"] is False for row in manifest["preview_gif_frame_safety"])
           assert len(manifest["frame_safety"]) == manifest["videos"]["16x9"]["frames"]
           assert len(manifest["frame_safety"]) == manifest["videos"]["9x16"]["frames"]
           assert all(row["simulation_only"] is True for row in manifest["frame_safety"])
+          assert all(row["offline_analysis_only"] is True for row in manifest["frame_safety"])
           assert all(row["actuation_authorized"] is False for row in manifest["frame_safety"])
+          gif_path = root / "fure_physical_memory_os_demo_preview.gif"
+          assert gif_path.is_file() and 0 < gif_path.stat().st_size < 5_000_000
+          from PIL import Image
+          with Image.open(gif_path) as preview:
+              assert preview.format == "GIF"
+              assert preview.size == (480, 270)
+              assert preview.n_frames == manifest["preview_gif"]["frames"]
           for key, (path, shape) in expected.items():
               assert path.is_file() and path.stat().st_size > 512
               with path.open("rb") as stream:
@@ -100,13 +126,14 @@ jobs:
           print("PASS: 1920x1080 and 1080x1920 H.264 outputs; matching frame counts; all safety flags locked.")
           PY
 
-      - name: Upload dual-aspect MP4s and JSON safety ledger
+      - name: Upload MP4s, GIF preview, and JSON safety ledger
         uses: actions/upload-artifact@v4
         with:
           name: fure-physical-memory-os-demo-mp4
           path: |
             artifacts/fure_physical_memory_os_demo_16x9.mp4
             artifacts/fure_physical_memory_os_demo_9x16.mp4
+            artifacts/fure_physical_memory_os_demo_preview.gif
             artifacts/fure_physical_memory_os_demo.json
           if-no-files-found: error
           retention-days: 30
