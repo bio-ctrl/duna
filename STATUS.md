@@ -15,7 +15,7 @@ Fure Robotics is developing a hardware-agnostic physical-memory and tactile-safe
 
 **Core thesis:** Build a reusable software layer that helps robots infer hidden physical properties of objects and environments, predict the consequences of actions, and adapt control decisions before and during movement.
 
-Fure Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Duna Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
+Fure Robotics is intended to be infrastructure software licensed to humanoid, industrial, and other robotics manufacturers. Fure Robotics is not primarily a robot manufacturer, contract robotics consultancy, or generic computer-vision company.
 
 ### Initial target capabilities (research hypotheses)
 - Estimate object mass and related inertial properties.
@@ -35,7 +35,7 @@ These are goals, not capabilities already demonstrated.
 - light cube: nominal mass 0.05 kg;
 - heavy cube: nominal mass 15.0 kg.
 
-Compare a clearly defined baseline controller with a Duna Robotics experimental pipeline. The Duna Robotics side should gather observations, optionally use a bounded low-energy probe, estimate physical parameters and uncertainty, then select an action using those estimates.
+Compare a clearly defined baseline controller with a Fure Robotics experimental pipeline. The Fure Robotics side should gather observations, optionally use a bounded low-energy probe, estimate physical parameters and uncertainty, then select an action using those estimates.
 
 The demo should log ground truth, estimates, error, latency, contact forces, action outcomes, and safety-limit events. The baseline must be fair and documented. A fixed-torque baseline may be included as an illustrative weak baseline, but it must not be presented as representative of all conventional robotics.
 
@@ -679,3 +679,15 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 3. Unblock UR5e two-arm manipulation transfer.
 4. Send the UTD robotics lab outreach email with the split-screen clip in early January 2027.
 5. Finalize the January 15 sprint deck with parent/guardian sign-off.
+
+### 2026-12-18 — OFFLINE CSV TELEMETRY ANALYZER AND README RESEARCH POSITIONING
+
+- Added `experiments/offline_telemetry_analyzer.py`, a strictly local CSV reader for the fixed telemetry schema (`timestamp_s`, `fx`, `fy`, `fz`, `ee_x`, `ee_y`, `ee_z`, `object_id`, `contact_active`). It computes descriptive contact/non-contact wrench-norm ratios and end-effector drift statistics, and prints a terminal summary.
+- Integrated the analyzer with `fure.memory` for evidence-version tracking and residual assessment. The deterministic synthetic example demonstrates `CURRENT → STALE → CURRENT`; insufficient windows are flagged `INSUFFICIENT_EVIDENCE`, and stale/insufficient evidence adds `HUMAN_REVIEW_REQUIRED`.
+- Safety boundary: `offline_analysis_only=True`; `actuation_authorized=False`. The analyzer accepts local CSV paths or `--synthetic-csv` only. No robot connection, network socket, ROS, SDK, command, or actuation interface was added.
+- Added `tests/test_offline_telemetry_analyzer.py` with 5 focused tests. In the isolated local validation harness, `python -m compileall -q fure experiments tests` completed successfully and `pytest` reported **5 passed**. These counts apply only to the analyzer-focused harness, not the complete repository test suite.
+- `ruff check fure experiments tests`: **NOT RUN** — Ruff was not installed in the execution environment. Full-repository compile/test verification also remains pending because a repository checkout could not be obtained in this session. No full-suite pass is claimed.
+- Updated `README.md` with research-stage positioning, the Seed 401 MuJoCo/robosuite simulation-only calibration result and limitations, a qualified prior-art comparison covering RoboMemArena, VLA policies, and one-shot system identification, and offline analyzer quickstarts. The prior-art table is a positioning summary, not an exhaustive novelty or freedom-to-operate review.
+- PR #6 remains open and unmerged by design; the founder plans to merge it manually after review. Do not merge it as part of this work.
+- **Next-step schedule reminders:** (1) founder manually merges PR #6 on GitHub after review; (2) resume UTD outreach in early January 2027 with the simulation-only evidence boundary explicit; (3) finalize the January 15, 2027 sprint deck and obtain parent/guardian sign-off before external funding or legal discussions.
+- No live robot monitor or robot-connected feature was created. No physical-hardware validation, safety certification, or operational authorization is claimed.
