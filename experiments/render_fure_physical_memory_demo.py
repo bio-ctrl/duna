@@ -214,8 +214,8 @@ def _draw_landscape_frame(
         12, MUTED, True,
     )
 
-    feed_y, feed_h, feed_w, gap = 158, 570, 850, 52
-    left_x = 84
+    feed_y, feed_h, feed_w, gap = 140, 760, 700, 60
+    left_x = 230
     right_x = left_x + feed_w + gap
     _draw_feed(
         canvas, left, box=(left_x, feed_y, feed_w, feed_h),
@@ -228,26 +228,26 @@ def _draw_landscape_frame(
     )
 
     draw = ImageDraw.Draw(canvas)
-    _text(draw, (left_x, 754), "3.13 mm", 66, WHITE, True)
-    _tracked(draw, (left_x + 4, 832), "BLIND POLICY SLIP", 12, SILVER, spacing=3, bold=True)
-    _text(draw, (right_x, 754), "0.67 mm", 66, WHITE, True)
-    _tracked(draw, (right_x + 4, 832), "-78.6% SLIP  ·  CURRENT → STALE → CURRENT", 12, SILVER, spacing=2, bold=True)
+    _text(draw, (left_x, 916), "3.13 mm", 58, WHITE, True)
+    _tracked(draw, (left_x + 4, 982), "BLIND POLICY SLIP", 11, SILVER, spacing=3, bold=True)
+    _text(draw, (right_x, 916), "0.67 mm", 58, WHITE, True)
+    _tracked(draw, (right_x + 4, 982), "-78.6% SLIP  ·  CURRENT → STALE → CURRENT", 10, SILVER, spacing=1, bold=True)
 
-    draw.line((84, 900, 1836, 900), fill=_rgb(HAIRLINE), width=1)
+    draw.line((84, 1010, 1836, 1010), fill=_rgb(HAIRLINE), width=1)
     footer = (
         "PME v0.4: 4 vs 12 Probes (-66.7%)   ·   "
         "High-Noise Error: 1.59% vs 5.28%   ·   "
         "Panda → SO-101 → UR5e (Offline Schema)"
     )
-    _text(draw, (84, 925), footer, 14, SILVER, True)
+    _text(draw, (84, 1018), footer, 12, SILVER, True)
     _text(
-        draw, (84, 1000),
+        draw, (84, 1042),
         "simulation_only=True  |  actuation_authorized=False  |  "
         "RECORDED SIMULATION · NO PHYSICAL HARDWARE VALIDATION",
         12, MUTED, True,
     )
     _text(
-        draw, (84, 1030),
+        draw, (84, 1062),
         "State cue is an editorial sequence; source transition timestamps are unavailable.",
         10, MUTED,
     )
@@ -273,53 +273,54 @@ def _draw_portrait_frame(
         13, MUTED, True,
     )
 
-    feed_x, feed_w, feed_h = 58, 964, 450
+    feed_w, feed_h = 460, 520
+    left_x, right_x = 60, 560
     top_y = 190
-    bottom_y = 790
     _draw_feed(
-        canvas, left, box=(feed_x, top_y, feed_w, feed_h),
+        canvas, left, box=(left_x, top_y, feed_w, feed_h),
         label="WITHOUT FURE", indicator="BLIND POLICY", indicator_color=CRIMSON,
     )
     _draw_feed(
-        canvas, right, box=(feed_x, bottom_y, feed_w, feed_h),
+        canvas, right, box=(right_x, top_y, feed_w, feed_h),
         label="WITH FURE",
         indicator=STATE_LABELS[_state_slot(frame_index, total_frames)],
         indicator_color=STATE_COLORS[_state_slot(frame_index, total_frames)],
     )
 
     draw = ImageDraw.Draw(canvas)
-    _text(draw, (58, 658), "3.13 mm", 76, WHITE, True)
-    _tracked(draw, (64, 744), "BLIND POLICY SLIP", 14, SILVER, spacing=4, bold=True)
-    _text(draw, (58, 1260), "0.67 mm", 76, WHITE, True)
-    _tracked(draw, (64, 1346), "-78.6% SLIP  ·  CURRENT → STALE → CURRENT", 13, SILVER, spacing=2, bold=True)
+    _text(draw, (60, 744), "3.13 mm", 66, WHITE, True)
+    _tracked(draw, (64, 820), "BLIND POLICY SLIP", 12, SILVER, spacing=3, bold=True)
+    _text(draw, (560, 744), "0.67 mm", 66, WHITE, True)
+    _tracked(draw, (564, 820), "-78.6% SLIP", 12, SILVER, spacing=3, bold=True)
+    _tracked(draw, (560, 850), "CURRENT → STALE → CURRENT", 10, SILVER, spacing=1, bold=True)
 
-    draw.line((58, 1450, 1022, 1450), fill=_rgb(HAIRLINE), width=1)
-    _text(draw, (58, 1480), "PME v0.4  ·  4 vs 12 PROBES (-66.7%)", 16, SILVER, True)
-    _text(draw, (58, 1512), "HIGH-NOISE ERROR  ·  1.59% vs 5.28%", 16, SILVER, True)
-    _text(draw, (58, 1544), "PANDA → SO-101 → UR5e  ·  OFFLINE SCHEMA", 16, SILVER, True)
-    draw.line((58, 1612, 1022, 1612), fill=_rgb(HAIRLINE), width=1)
+    draw.line((58, 910, 1022, 910), fill=_rgb(HAIRLINE), width=1)
+    _text(draw, (58, 944), "PME v0.4  ·  4 vs 12 PROBES (-66.7%)", 16, SILVER, True)
+    _text(draw, (58, 980), "HIGH-NOISE ERROR  ·  1.59% vs 5.28%", 16, SILVER, True)
+    _text(draw, (58, 1016), "PANDA → SO-101 → UR5e  ·  OFFLINE SCHEMA", 16, SILVER, True)
+    draw.line((58, 1070, 1022, 1070), fill=_rgb(HAIRLINE), width=1)
     _text(
-        draw, (58, 1640),
+        draw, (58, 1100),
         "simulation_only=True  |  actuation_authorized=False",
         15, MUTED, True,
     )
     _text(
-        draw, (58, 1672),
+        draw, (58, 1138),
         "RECORDED SIMULATION · NO PHYSICAL HARDWARE VALIDATION",
         13, MUTED, True,
     )
     _text(
-        draw, (58, 1704),
+        draw, (58, 1172),
         "One illustrative Seed 401 trial; aggregate calibration gate did not pass.",
         12, MUTED,
     )
     _text(
-        draw, (58, 1732),
+        draw, (58, 1204),
         "State cue is editorial only; transition timestamps are unavailable.",
         12, MUTED,
     )
     _text(
-        draw, (58, 1840),
+        draw, (58, 1280),
         "FURE ROBOTICS  /  PHYSICAL MEMORY ENGINE  /  OFFLINE REPLAY",
         12, MUTED, True,
     )
