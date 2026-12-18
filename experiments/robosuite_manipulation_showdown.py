@@ -1767,6 +1767,62 @@ def _ur5e_gripper_orientation_action(
     return np.clip(action, low, high)
 
 
+def _ur5e_gripper_motion_telemetry(env: Any) -> dict[str, Any]:
+    """Capture Robotiq controller, actuator, joint, and pad-spacing state."""
+    robot = env.robots[0]
+    gripper = robot.gripper["right"] if isinstance(robot.gripper, dict) else robot.gripper
+    composite = robot.composite_controller
+    gripper_controller = composite.part_controllers.get("right_gripper")
+    model = env.sim.model._model
+    data = env.sim.data._data
+
+    actuator_records = []
+    for actuator_id in range(int(model.nu)):
+        actuator_name = str(model.actuator(actuator_id).name)
+        if "finger_" not in actuator_name.lower():
+            continue
+        actuator_records.append({
+            "name": actuator_name,
+            "control": float(data.ctrl[actuator_id]),
+            "force": float(data.actuator_force[actuator_id]),
+        })
+
+    joint_records = []
+    for joint_id in range(int(model.njnt)):
+        joint_name = str(model.joint(joint_id).name)
+        if "finger" not in joint_name.lower() and "knuckle" not in joint_name.lower():
+            continue
+        qpos_address = int(model.jnt_qposadr[joint_id])
+        joint_records.append({
+            "name": joint_name,
+            "qpos": float(data.qpos[qpos_address]),
+        })
+
+    geometry = gripper_fingerpad_frame_diagnostics(env)
+    left = np.asarray(geometry["left_fingerpad_position_world"], dtype=float)
+    right = np.asarray(geometry["right_fingerpad_position_world"], dtype=float)
+    split = composite._action_split_indexes.get("right_gripper")
+    return {
+        "gripper_current_action": np.asarray(gripper.current_action, dtype=float).tolist(),
+        "gripper_controller_name": (
+            type(gripper_controller).__name__ if gripper_controller is not None else None
+        ),
+        "gripper_controller_goal": (
+            np.asarray(gripper_controller.goal_qvel, dtype=float).tolist()
+            if gripper_controller is not None
+            and getattr(gripper_controller, "goal_qvel", None) is not None
+            else None
+        ),
+        "gripper_action_split": list(split) if split is not None else None,
+        "gripper_actuators": actuator_records,
+        "gripper_joints": joint_records,
+        "fingerpad_center_separation_m": float(np.linalg.norm(right - left)),
+        "fingerpad_opening_axis_world": np.asarray(
+            geometry["fingerpad_opening_axis_world"], dtype=float
+        ).tolist(),
+    }
+
+
 def _ur5e_fingerpad_cube_contacts(
     env: Any,
     cube_body_id: int,
@@ -1843,6 +1899,7 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
                 f"grasp plan site {plan['grip_site_name']!r} differs from OSC site {initial_site_name!r}"
             )
         initial_pad_midpoint = np.asarray(plan["fingerpad_midpoint_world"], dtype=float).copy()
+        initial_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         target_pad_frame = np.asarray(plan["target_pad_frame_rotation_world"], dtype=float)
         controller = initial_controller
         if not hasattr(controller, "set_goal_update_mode"):
@@ -1944,6 +2001,7 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             max_steps=UR5E_DESCEND_MAX_STEPS,
         )
 
+        pre_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         close_steps = 0
         contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
         grasp_predicate = _ur5e_grasp_predicate(env)
@@ -1961,6 +2019,7 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
             grasp_predicate = _ur5e_grasp_predicate(env)
 
+        post_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         _, _, final_site_name, final_site_position, final_site_rotation = (
             _ur5e_controller_reference_pose(env)
         )
@@ -2010,6 +2069,11 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             "descend_steps": descend_steps,
             "descend_position_error_m": descend_error,
             "close_steps": close_steps,
+            "gripper_motion_telemetry": {
+                "reset": initial_gripper_telemetry,
+                "before_close": pre_close_gripper_telemetry,
+                "after_close": post_close_gripper_telemetry,
+            },
             "position_tolerance_m": position_tolerance,
             "simulation_only": True,
             "actuation_authorized": False,
