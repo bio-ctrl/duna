@@ -214,7 +214,7 @@ def test_geometry_derived_grasp_waypoints_reject_cube_below_support_plane():
 
     with pytest.raises(ValueError, match="penetrates"):
         geometry_derived_grasp_waypoints(
-            cube_center_world=[0.0, 0.0, 0.81],
+            cube_center_world=[0.0, 0.0, 0.805],
             cube_rotation_world=np.eye(3),
             cube_half_sizes_local=[0.02, 0.02, 0.02],
             table_surface_point_world=[0.0, 0.0, 0.80],
