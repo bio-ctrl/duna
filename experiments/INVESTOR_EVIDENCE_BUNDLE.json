@@ -1,9 +1,9 @@
 {
   "bundle": "Fure offline research evidence bundle",
   "bundle_schema_version": 1,
-  "source_commit_hash": "977e479a28fa14f05a4df58246bd3571f6206557",
+  "source_commit_hash": "170f2b37ce5ab86694f56c08b9e4accd31228833",
   "verification_scope": "deterministic synthetic offline CSV fixtures",
-  "verification_status": "CI_EXECUTION_PENDING",
+  "verification_status": "CI_PENDING_FOR_SOURCE_COMMIT_170f2b37",
   "verified_metrics": {
     "offline_fixture_checks": {
       "session_a_establishes_v1_current": true,
