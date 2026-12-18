@@ -1,0 +1,105 @@
+name: Render Fure Physical Memory OS Demo
+# Triggered after the workflow is present on the feature branch; media-only replay.
+
+on:
+  push:
+    branches:
+      - feat/physical-memory-os-demo-video
+    paths:
+      - ".github/workflows/render-fure-physical-memory-os-demo.yml"
+      - "experiments/render_fure_physical_memory_demo.py"
+      - "tests/test_render_fure_physical_memory_demo.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  render-offline-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install media-only dependencies
+        run: python -m pip install --upgrade imageio imageio-ffmpeg pillow numpy pytest ruff
+
+      - name: Compile, lint, and test the offline renderer
+        run: |
+          python -m compileall -q experiments/render_fure_physical_memory_demo.py tests/test_render_fure_physical_memory_demo.py
+          ruff check experiments/render_fure_physical_memory_demo.py tests/test_render_fure_physical_memory_demo.py
+          pytest -q tests/test_render_fure_physical_memory_demo.py
+
+      - name: Download the previously verified Seed 401 simulation artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: fure-seed401-splitscreen-mp4
+          repository: bio-ctrl/fure-robotics
+          run-id: 50231646751
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: source-artifact
+
+      - name: Locate source MP4 and metrics JSON
+        id: source
+        shell: bash
+        run: |
+          VIDEO="$(find source-artifact -type f -name 'fure_seed401_splitscreen.mp4' -print -quit)"
+          METRICS="$(find source-artifact -type f -name 'fure_seed401_splitscreen.json' -print -quit)"
+          test -n "$VIDEO" && test -s "$VIDEO"
+          test -n "$METRICS" && test -s "$METRICS"
+          echo "video=$VIDEO" >> "$GITHUB_OUTPUT"
+          echo "metrics=$METRICS" >> "$GITHUB_OUTPUT"
+
+      - name: Render upgraded offline presentation
+        run: |
+          python experiments/render_fure_physical_memory_demo.py \
+            --input-mp4 "${{ steps.source.outputs.video }}" \
+            --input-json "${{ steps.source.outputs.metrics }}" \
+            --output-mp4 artifacts/fure_physical_memory_os_demo.mp4 \
+            --output-json artifacts/fure_physical_memory_os_demo.json
+
+      - name: Verify output dimensions, frame safety, and MP4 container
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import imageio.v2 as imageio
+
+          video = Path("artifacts/fure_physical_memory_os_demo.mp4")
+          metrics = json.loads(Path("artifacts/fure_physical_memory_os_demo.json").read_text())
+          assert video.is_file() and video.stat().st_size > 512
+          with video.open("rb") as stream:
+              assert b"ftyp" in stream.read(64)
+          assert metrics["video"]["width"] == 1920
+          assert metrics["video"]["height"] == 1080
+          assert metrics["simulation_only"] is True
+          assert metrics["actuation_authorized"] is False
+          assert len(metrics["frame_safety"]) == metrics["video"]["frames"]
+          assert all(row["simulation_only"] is True for row in metrics["frame_safety"])
+          assert all(row["actuation_authorized"] is False for row in metrics["frame_safety"])
+          reader = imageio.get_reader(str(video))
+          try:
+              assert reader.get_data(0).shape == (1080, 1920, 3)
+          finally:
+              reader.close()
+          print(f"Verified {metrics['video']['frames']} 1920x1080 frames; offline safety flags locked.")
+          PY
+
+      - name: Upload upgraded MP4 and JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: fure-physical-memory-os-demo-mp4
+          path: |
+            artifacts/fure_physical_memory_os_demo.mp4
+            artifacts/fure_physical_memory_os_demo.json
+          if-no-files-found: error
+          retention-days: 30
