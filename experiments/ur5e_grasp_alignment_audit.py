@@ -87,6 +87,14 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
         site_rotation_direct = np.asarray(
             env.sim.data._data.site_xmat[grip_site_id], dtype=float
         ).reshape(3, 3)
+        robot_eef_site_id = int(env.robots[0].eef_site_id["right"])
+        robot_eef_site_name = str(env.sim.model._model.site(robot_eef_site_id).name)
+        robot_eef_site_rotation = np.asarray(
+            env.sim.data._data.site_xmat[robot_eef_site_id], dtype=float
+        ).reshape(3, 3)
+        robot_eef_site_position = np.asarray(
+            env.sim.data._data.site_xpos[robot_eef_site_id], dtype=float
+        )
         site_rotation_from_observation = _quat_matrix_xyzw(
             observation["robot0_eef_quat_site"]
         )
@@ -94,6 +102,38 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
             observation["robot0_eef_quat"]
         )
         hand_rotation = np.asarray(geometry["hand_body_rotation_world"], dtype=float)
+
+        model = env.sim.model._model
+        data = env.sim.data._data
+        cube_body_id = int(env.cube_body_id)
+        cube_geom_ids = [
+            index for index in range(int(model.ngeom))
+            if int(model.geom_bodyid[index]) == cube_body_id
+        ]
+        cube_geom_records = [
+            {
+                "name": str(model.geom(index).name),
+                "position_world": np.asarray(data.geom_xpos[index], dtype=float).copy(),
+                "rotation_world": np.asarray(data.geom_xmat[index], dtype=float).reshape(3, 3).copy(),
+                "size_local": np.asarray(model.geom_size[index], dtype=float).copy(),
+            }
+            for index in cube_geom_ids
+        ]
+        table_geom_ids = [
+            index for index in range(int(model.ngeom))
+            if "table" in str(model.geom(index).name).lower()
+            and "collision" in str(model.geom(index).name).lower()
+        ]
+        table_geom_records = [
+            {
+                "name": str(model.geom(index).name),
+                "position_world": np.asarray(data.geom_xpos[index], dtype=float).copy(),
+                "rotation_world": np.asarray(data.geom_xmat[index], dtype=float).reshape(3, 3).copy(),
+                "normal_world": np.asarray(data.geom_xmat[index], dtype=float).reshape(3, 3)[:, 2].copy(),
+                "size_local": np.asarray(model.geom_size[index], dtype=float).copy(),
+            }
+            for index in table_geom_ids
+        ]
 
         # The controller tracks its ref_name site, not the legacy EEF-body
         # quaternion. Inspect the actual controller reference and scaling.
@@ -204,15 +244,29 @@ def _run_one(seed: int, *, max_alignment_steps: int = 40) -> dict[str, Any]:
                 "robot0_eef_pos_world": reset_eef_position,
                 "robot0_eef_quat_body_xyzw": reset_eef_quat_body,
                 "robot0_eef_quat_site_xyzw": reset_eef_quat_site,
+                "robot0_eef_site_name": robot_eef_site_name,
+                "robot0_eef_site_position_world": robot_eef_site_position,
+                "robot0_eef_site_rotation_world": robot_eef_site_rotation,
                 "robot0_eef_quat_site_matrix_consistency_error_rad": _orientation_error(
-                    site_rotation_direct, site_rotation_from_observation
+                    robot_eef_site_rotation, site_rotation_from_observation
                 ),
+                "robot0_eef_pos_site_position_error_m": float(np.linalg.norm(
+                    np.asarray(reset_eef_position) - robot_eef_site_position
+                )),
+                "robot0_eef_site_vs_controller_grip_site_rotation_difference_rad": _orientation_error(
+                    robot_eef_site_rotation, site_rotation_direct
+                ),
+                "robot0_eef_site_vs_controller_grip_site_position_difference_m": float(np.linalg.norm(
+                    robot_eef_site_position - np.asarray(geometry["grip_site_position_world"])
+                )),
                 "eef_body_quat_vs_hand_body_matrix_error_rad": _orientation_error(
                     hand_rotation, body_rotation_from_observation
                 ),
                 "eef_body_vs_grip_site_orientation_difference_rad": _orientation_error(
                     hand_rotation, site_rotation_direct
                 ),
+                "cube_collision_geoms": cube_geom_records,
+                "table_collision_geoms": table_geom_records,
                 "left_pad_relative_to_grip_rotation": geometry[
                     "grip_to_left_pad_rotation"
                 ],
