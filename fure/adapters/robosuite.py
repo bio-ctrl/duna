@@ -523,10 +523,13 @@ def gripper_fingerpad_alignment_delta(
     desired_opening_axis: Any = (0.0, 1.0, 0.0),
     desired_extension_axis: Any = (0.0, 0.0, -1.0),
 ) -> np.ndarray:
-    """Compute the historical world-frame pad alignment delta.
+    """Compute a world-frame axis-angle correction from live finger-pad geometry.
 
-    Kept behavior-compatible for the original Panda callers and tests. The
-    UR5e grasp path uses gripper_top_down_alignment_plan instead.
+    The opening axis is the line joining the left/right (or finger1/finger2)
+    pad collision centers. The extension axis runs from the arm EEF reference
+    toward the pad-pair midpoint. A proper orthonormal frame is constructed
+    from those measured directions and aligned to the requested world frame.
+    The returned vector is a world-frame rotation increment for OSC_POSE.
     """
     eef = np.asarray(eef_position, dtype=float)
     opening_target = np.asarray(desired_opening_axis, dtype=float)
@@ -576,6 +579,9 @@ def gripper_fingerpad_alignment_delta(
     midpoint = 0.5 * (left_position + right_position)
     opening = right_position - left_position
 
+    # Use the long local axis of each pad collision box for finger extension.
+    # The Robotiq85 pad collision box is longest along local Z; using the EEF
+    # to midpoint vector alone can become collinear with the opening axis.
     left_size = np.asarray(model.geom_size[left[0]], dtype=float)
     right_size = np.asarray(model.geom_size[right[0]], dtype=float)
     left_rotation = np.asarray(data.geom_xmat[left[0]], dtype=float).reshape(3, 3)
@@ -594,6 +600,7 @@ def gripper_fingerpad_alignment_delta(
         raise RuntimeError("finger-pad geometry does not define a stable extension axis")
     extension = extension / extension_norm
 
+    # Resolve the sign using the measured pad midpoint relative to the EEF.
     midpoint_from_eef = midpoint - eef
     if float(np.linalg.norm(midpoint_from_eef)) > 1e-8:
         if float(np.dot(extension, midpoint_from_eef)) < 0.0:
@@ -649,6 +656,7 @@ def gripper_fingerpad_alignment_delta(
             rotation_delta[1, 0] - rotation_delta[0, 1],
         ]) / (2.0 * np.sin(angle))
     return axis * angle
+
 
 def observation_from_robosuite(
     observation: Mapping[str, Any],
