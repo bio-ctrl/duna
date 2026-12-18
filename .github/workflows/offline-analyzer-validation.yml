@@ -1,0 +1,23 @@
+name: offline-analyzer-validation
+
+on:
+  push:
+    branches: [feat/offline-csv-telemetry-analyzer]
+  workflow_dispatch:
+
+jobs:
+  offline-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project development dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Compile repository Python sources
+        run: python -m compileall -q fure experiments tests
+      - name: Ruff static checks
+        run: ruff check fure experiments tests
+      - name: Offline analyzer tests only
+        run: pytest -q tests/test_offline_telemetry_analyzer.py
