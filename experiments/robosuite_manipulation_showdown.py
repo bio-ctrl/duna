@@ -1904,6 +1904,107 @@ def _ur5e_fingerpad_cube_contacts(
     }
 
 
+def _ur5e_all_cube_contact_pairs(env: Any, cube_body_id: int) -> list[dict[str, str]]:
+    """Report every native MuJoCo collision pair involving the Lift cube."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    records = []
+    for contact_index in range(int(env.sim.data.ncon)):
+        contact = data.contact[contact_index]
+        geom_1 = int(contact.geom1)
+        geom_2 = int(contact.geom2)
+        body_1 = int(model.geom_bodyid[geom_1])
+        body_2 = int(model.geom_bodyid[geom_2])
+        if body_1 != int(cube_body_id) and body_2 != int(cube_body_id):
+            continue
+        records.append({
+            "cube_geom": str(model.geom(
+                geom_1 if body_1 == int(cube_body_id) else geom_2
+            ).name),
+            "other_geom": str(model.geom(
+                geom_2 if body_1 == int(cube_body_id) else geom_1
+            ).name),
+        })
+    return records
+
+
+def _ur5e_close_geometry_snapshot(env: Any, cube_body_id: int) -> dict[str, Any]:
+    """Capture the evolving pad/cube pose during the Robotiq close motion."""
+    model = env.sim.model._model
+    data = env.sim.data._data
+    geometry = gripper_fingerpad_frame_diagnostics(env)
+    cube_position = np.asarray(data.xpos[int(cube_body_id)], dtype=float).copy()
+    left_position = np.asarray(
+        geometry["left_fingerpad_position_world"], dtype=float
+    )
+    right_position = np.asarray(
+        geometry["right_fingerpad_position_world"], dtype=float
+    )
+    left_rotation = np.asarray(
+        geometry["left_fingerpad_rotation_world"], dtype=float
+    ).reshape(3, 3)
+    right_rotation = np.asarray(
+        geometry["right_fingerpad_rotation_world"], dtype=float
+    ).reshape(3, 3)
+    left_size = np.asarray(geometry["left_fingerpad_size_local"], dtype=float)
+    right_size = np.asarray(geometry["right_fingerpad_size_local"], dtype=float)
+    cube_geom_id = next(
+        (
+            index for index in range(int(model.ngeom))
+            if int(model.geom_bodyid[index]) == int(cube_body_id)
+            and "vis" not in str(model.geom(index).name).lower()
+        ),
+        None,
+    )
+    if cube_geom_id is None:
+        raise RuntimeError("cube collision geom missing during UR5e close")
+    cube_rotation = np.asarray(data.geom_xmat[cube_geom_id], dtype=float).reshape(3, 3)
+    cube_size = np.asarray(model.geom_size[cube_geom_id], dtype=float)
+    opening = np.asarray(geometry["fingerpad_opening_axis_world"], dtype=float)
+    opening = opening / max(float(np.linalg.norm(opening)), 1e-12)
+    cube_half_extent_along_opening = float(sum(
+        abs(float(np.dot(cube_rotation[:, index], opening))) * float(cube_size[index])
+        for index in range(3)
+    ))
+
+    def geom_half_extent(rotation: np.ndarray, size: np.ndarray) -> float:
+        return float(sum(
+            abs(float(np.dot(rotation[:, index], opening))) * float(size[index])
+            for index in range(3)
+        ))
+
+    pad_left_half_extent = geom_half_extent(left_rotation, left_size)
+    pad_right_half_extent = geom_half_extent(right_rotation, right_size)
+    center_gap = float(np.linalg.norm(right_position - left_position))
+    return {
+        "cube_position_world": cube_position.tolist(),
+        "cube_geom_name": str(model.geom(cube_geom_id).name),
+        "cube_geom_size_local": cube_size.tolist(),
+        "cube_half_extent_along_opening_axis_m": cube_half_extent_along_opening,
+        "left_pad_position_world": left_position.tolist(),
+        "right_pad_position_world": right_position.tolist(),
+        "left_pad_rotation_world": left_rotation.tolist(),
+        "right_pad_rotation_world": right_rotation.tolist(),
+        "pad_opening_axis_world": opening.tolist(),
+        "pad_extension_axis_world": np.asarray(
+            geometry["fingerpad_extension_axis_world"], dtype=float
+        ).tolist(),
+        "pad_frame_rotation_world": np.asarray(
+            geometry["fingerpad_frame_rotation_world"], dtype=float
+        ).tolist(),
+        "pad_center_separation_m": center_gap,
+        "left_pad_half_extent_along_opening_axis_m": pad_left_half_extent,
+        "right_pad_half_extent_along_opening_axis_m": pad_right_half_extent,
+        "estimated_signed_clearance_m": (
+            center_gap
+            - cube_half_extent_along_opening * 2.0
+            - pad_left_half_extent
+            - pad_right_half_extent
+        ),
+        "all_cube_contact_pairs": _ur5e_all_cube_contact_pairs(env, cube_body_id),
+    }
+
+
 def _ur5e_grasp_predicate(env: Any) -> bool:
     """Use robosuite's own Robotiq fingerpad-group grasp predicate."""
     return bool(
@@ -2042,6 +2143,7 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
 
         pre_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         close_steps = 0
+        close_trace: list[dict[str, Any]] = []
         control_frequency_hz = float(getattr(env, "control_freq", 20.0))
         if not np.isfinite(control_frequency_hz) or control_frequency_hz <= 0:
             raise RuntimeError("UR5e Lift environment exposed an invalid control frequency")
@@ -2070,6 +2172,17 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             contact_state = _ur5e_fingerpad_cube_contacts(env, cube_body_id)
             grasp_predicate = _ur5e_grasp_predicate(env)
             close_actuator_target_error = _ur5e_gripper_actuator_target_error(env)
+            if (
+                close_steps == 1
+                or close_steps % 5 == 0
+                or contact_state["both_fingerpads_contacting_cube"]
+                or close_actuator_target_error <= UR5E_GRIPPER_POSITION_TOLERANCE_RAD
+            ):
+                snapshot = _ur5e_close_geometry_snapshot(env, cube_body_id)
+                snapshot["step"] = close_steps
+                snapshot["actuator_target_error_rad"] = close_actuator_target_error
+                snapshot["robosuite_grasp_predicate"] = bool(grasp_predicate)
+                close_trace.append(snapshot)
 
         post_close_gripper_telemetry = _ur5e_gripper_motion_telemetry(env)
         _, _, final_site_name, final_site_position, final_site_rotation = (
@@ -2124,6 +2237,7 @@ def run_ur5e_grasp_trial(method: str, seed: int) -> dict[str, Any]:
             "close_step_limit": close_step_limit,
             "close_timeout_s": UR5E_GRIPPER_CLOSE_TIMEOUT_S,
             "close_actuator_target_error_rad": close_actuator_target_error,
+            "close_trajectory_diagnostics": close_trace,
             "gripper_motion_telemetry": {
                 "reset": initial_gripper_telemetry,
                 "before_close": pre_close_gripper_telemetry,
