@@ -8,6 +8,9 @@ version = "0.1.0"
 description = "Research scaffold for a hardware-agnostic physical-intelligence kernel."
 readme = "README.md"
 requires-python = ">=3.10"
+
+[project.scripts]
+fure-demo = "fure.cli:main"
 dependencies = ["mujoco>=3.2,<4", "numpy>=1.26"]
 
 [project.optional-dependencies]
