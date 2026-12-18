@@ -1,0 +1,9 @@
+timestamp_s,object_id,contact_normal_force_n,contact_tangential_force_n,ee_x_m,ee_y_m,ee_z_m,in_contact
+0.00,object_alpha,9.92,2.48,0.400,0.000,0.250,true
+0.10,object_alpha,10.04,2.51,0.401,0.000,0.250,true
+0.20,object_alpha,10.08,2.52,0.402,0.001,0.250,true
+0.30,object_alpha,9.96,2.49,0.403,0.001,0.250,true
+0.40,object_alpha,10.02,2.50,0.404,0.001,0.250,true
+0.50,object_alpha,9.98,2.50,0.405,0.001,0.250,true
+0.60,object_alpha,10.06,2.51,0.406,0.001,0.250,true
+0.70,object_alpha,9.94,2.49,0.407,0.001,0.250,true
