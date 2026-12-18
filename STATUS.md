@@ -808,3 +808,25 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 ### 2026-12-18 — SAFETY SCOPE CLARIFICATION
 
 - The showcase renderer, its MP4/GIF/JSON outputs, and the new `fure-demo` CLI enforce the stated fail-closed flags within their own scope. This change does **not** claim that every historical experiment or robot-facing script in the repository was globally audited or retrofitted with all three constants. Those legacy scripts were not modified or executed as part of this offline showcase work.
+
+### 2026-12-18 — MINIMALIST HARDWARE REVEAL FILM / CINEMATIC SEED 401 POST-PROCESSOR
+
+- **Branch / PR:** implemented on `feat/optimus-reveal-grade`; review request [PR #14 — Create minimalist Fure hardware reveal film](https://github.com/bio-ctrl/fure-robotics/pull/14) targets `main` and remains open / unmerged.
+- **Visual direction:** replaced the three-column Ops dashboard with a pitch-black minimalist film frame, tracked white wordmark, muted silver disclosure typography, thin charcoal hairlines, and two clean recorded comparison viewports. The baseline viewport receives a cool desaturated grade and crimson indicator; the Fure viewport receives a crisp studio grade and an ice-blue → amber → emerald state indicator.
+- **Cinematic processing:** high-contrast S-curve and radial vignette are applied to the archived Seed 401 RGB pixels only. The existing source is treated as a recorded side-by-side comparison; left/right source halves are retained in separate viewports. The state indicator follows the recorded CURRENT → STALE → CURRENT labels as an editorial sequence only; the source has no transition timestamps.
+- **Hero metrics / footer:** large 3.13 mm baseline and 0.67 mm Fure metrics (exact 3.1345 mm / 0.6707 mm retained in JSON), -78.6% comparison, PME v0.4 4 vs 12 probes (-66.7%), high-noise error 1.59% vs 5.28%, and Panda → SO-101 → UR5e (offline schema) disclosure.
+- **Four generated media assets:** `fure_physical_memory_os_demo_16x9.mp4` (1920×1080, H.264/libx264, 20 fps), `fure_physical_memory_os_demo_9x16.mp4` (1080×1920, H.264/libx264, 20 fps), `fure_physical_memory_os_demo_preview.gif` (480×270 looping preview, under 5 MB), and `fure_physical_memory_os_demo.json`. Both MP4s contain the same 108 recorded source frames; the GIF samples the rendered landscape frames.
+- **Fail-closed manifest:** root JSON, both video descriptors, each MP4 frame record, GIF descriptor, and each GIF frame record set `simulation_only=True`, `offline_analysis_only=True`, and `actuation_authorized=False`. The HUD footer subtly displays `simulation_only=True | actuation_authorized=False` and identifies the content as a recorded simulation with no physical hardware validation.
+- **Successful verification:** dedicated GitHub Actions [run 50385409386](https://github.com/bio-ctrl/fure-robotics/actions/runs/50385409386) completed with conclusion **SUCCESS** on source/workflow head `21f8795fc78b968e36cdf1a78a396da9241113eb`.
+  - `python -m compileall -q fure experiments tests` — **PASS**.
+  - `ruff check fure experiments tests` — **PASS**, `All checks passed!`.
+  - Full repository `pytest` — **96 passed in 2.52s**.
+  - Both CLI / benchmark steps in the workflow and source artifact download — **PASS**.
+  - Both MP4s decoded and verified at the requested dimensions, 20 fps, and matching 108-frame counts.
+  - GIF verified at 480×270 and under 5 MB; root and per-frame safety flags verified.
+  - Separate `robosuite-smoke` manipulation job — **SKIPPED** for this media-only PR.
+- **Artifact bundle:** [run 50385409386 artifact 17265607943 — fure-physical-memory-os-demo-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50385409386/artifacts/17265607943) contains both MP4s, the looping GIF, and JSON safety manifest.
+- **README preview asset:** generated preview is published at `docs/assets/fure_physical_memory_os_demo_preview.gif` in commit `35cd6e5cd787dd4c9ef860d658ebf4ef987d089d`; the existing README embed points to this asset.
+- **Workflow correction:** an earlier push run completed rendering and verification but failed at the preview publish step because `git push --ff-only` is not a supported Git option. The workflow was corrected to rebase, verify the remote branch is an ancestor, then use a normal non-force push. The subsequent run 50385409386 succeeded.
+- **Evidence boundaries:** Seed 401 remains one illustrative simulation calibration trial and its aggregate calibration gate did not pass. Displayed slip values are recorded final-run metrics, not live counters. PME v0.4 values are a separate repeated-session benchmark. Panda → SO-101 → UR5e is an offline schema benchmark only, not physical transfer. No new simulation, trajectory, controller, robot SDK, live hardware, physical validation, OEM contract, sentience, or certified safety performance was introduced or claimed.
+- **Scope isolation:** PR #7 / `fix/ur5e-grasp-alignment` and `feat/lerobot-so101-adapter` were not modified. The separate robosuite manipulation/calibration job was skipped for PR #14.
