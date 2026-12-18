@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from experiments.cross_arm_offline_transfer import run_benchmark
 
-ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "experiments" / "data" / "cross_arm"
 
 
