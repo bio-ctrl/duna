@@ -1,0 +1,9 @@
+time_s,item_id,force_normal_n,force_tangential_n,eef_x_m,eef_y_m,eef_z_m,contact_active
+0.00,object_alpha,10.03,2.51,0.410,0.000,0.250,true
+0.10,object_alpha,10.05,2.50,0.411,0.000,0.250,true
+0.20,object_alpha,9.99,2.49,0.412,0.001,0.250,true
+0.30,object_alpha,10.07,2.52,0.413,0.001,0.250,true
+0.40,object_alpha,10.01,2.50,0.414,0.001,0.250,true
+0.50,object_alpha,10.02,2.50,0.415,0.001,0.250,true
+0.60,object_alpha,10.04,2.51,0.416,0.001,0.250,true
+0.70,object_alpha,9.98,2.49,0.417,0.001,0.250,true
