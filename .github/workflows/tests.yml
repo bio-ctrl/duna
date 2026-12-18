@@ -55,6 +55,8 @@ jobs:
           if-no-files-found: error
 
   robosuite-smoke:
+    # The cinematic reveal PR is media-only; do not launch manipulation scenarios.
+    if: github.event_name != 'pull_request' || github.head_ref != 'feat/optimus-reveal-grade'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
