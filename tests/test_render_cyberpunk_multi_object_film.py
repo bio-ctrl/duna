@@ -23,7 +23,7 @@ def test_frame_has_requested_rgb_shape_and_obsidian_background(width, height):
     frame = compose_frame(width, height, 0)
     assert frame.shape == (height, width, 3)
     assert frame.dtype == np.uint8
-    assert tuple(frame[0, 0]) == (5, 7, 13)
+    assert tuple(frame[20, 20]) == (5, 7, 13)
 
 
 def test_three_scenarios_fill_nine_seconds_at_twenty_fps():
