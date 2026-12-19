@@ -9,6 +9,9 @@ on:
       - ".github/workflows/render-fast-micro-touch.yml"
       - "experiments/render_fast_micro_touch_sim.py"
       - "tests/test_render_fast_micro_touch_sim.py"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
