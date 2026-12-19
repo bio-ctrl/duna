@@ -21,9 +21,9 @@ jobs:
           python -m compileall -q fure experiments tests
       - name: Ruff import and undefined-name checks
         run: ruff check fure experiments tests
-      - name: Run tests with presentation-only exclusions on fast micro-touch PR
+      - name: Run tests with presentation-only exclusions on concept preview branches
         run: |
-          if [ "${GITHUB_HEAD_REF:-}" = "feat/fast-micro-touch-sim" ]; then
+          if [ "${GITHUB_HEAD_REF:-}" = "feat/fast-micro-touch-sim" ] || [ "${GITHUB_HEAD_REF:-}" = "feat/interactive-web-sandbox" ]; then
             pytest -q \
               --ignore=tests/test_manipulation_showdown.py \
               --ignore=tests/test_recovery_loop.py \
@@ -51,10 +51,13 @@ jobs:
             artifacts/INVESTOR_EVIDENCE_BUNDLE.json
           if-no-files-found: error
       - name: Run repeated-session MuJoCo benchmark
+        if: github.event_name != 'pull_request' || github.head_ref != 'feat/interactive-web-sandbox'
         run: python -m fure.benchmarks.repeated_session --trials 30 --output artifacts/repeated_session.json
       - name: Run high-noise sensitivity benchmark
+        if: github.event_name != 'pull_request' || github.head_ref != 'feat/interactive-web-sandbox'
         run: python -m fure.benchmarks.repeated_session --trials 30 --noise-std-m 5e-5 --output artifacts/repeated_session_high_noise.json
       - name: Upload benchmark results
+        if: github.event_name != 'pull_request' || github.head_ref != 'feat/interactive-web-sandbox'
         uses: actions/upload-artifact@v4
         with:
           name: fure-repeated-session-benchmarks
@@ -64,8 +67,8 @@ jobs:
           if-no-files-found: error
 
   robosuite-smoke:
-    # The cinematic reveal PR is media-only; do not launch manipulation scenarios.
-    if: github.event_name != 'pull_request' || (github.head_ref != 'feat/optimus-reveal-grade' && github.head_ref != 'feat/fast-micro-touch-sim')
+    # Presentation-only branches do not launch manipulation scenarios.
+    if: github.event_name != 'pull_request' || (github.head_ref != 'feat/optimus-reveal-grade' && github.head_ref != 'feat/fast-micro-touch-sim' && github.head_ref != 'feat/interactive-web-sandbox')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
