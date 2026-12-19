@@ -1095,3 +1095,41 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - No changes were made to parked branches or PRs #7 / #15.
 - Repository resume anchor: `main` at `44a300784366feca400b42ff6110a6f016b690a8`.
 - This entry is appended after the prior ledger entries; historical entries above remain unchanged.
+
+
+### 2026-12-19 — RESUME: PITCH / PARTNER PACKAGE AND BRAND READINESS
+
+**Repository and Pages baseline**
+- Resume date: **2026-12-19**. PR #19 remains merged at merge commit `44a300784366feca400b42ff6110a6f016b690a8`; current `main` before this ledger append was `3d7e80eb8d3626b5afa37ee41d320f65a612360e`.
+- GitHub Pages build/deploy workflow [run 50451665829](https://github.com/bio-ctrl/fure-robotics/actions/runs/50451665829) completed SUCCESS for the current main head; build, status-report, and deploy jobs passed. The site endpoint was not independently rendered/visually inspected in this session, so report deployment-workflow success, not a completed browser visual audit. Intended URL: https://bio-ctrl.github.io/fure-robotics/.
+- PR #7 / `fix/ur5e-grasp-alignment`, `feat/lerobot-so101-adapter`, and PR #15 / `feat/gentle-touch-showdown-video` were rechecked and remain separate/untouched.
+
+**Latest main CI and research evidence**
+- Main workflow [run 50451667024](https://github.com/bio-ctrl/fure-robotics/actions/runs/50451667024) completed SUCCESS.
+  - Core pytest job: `python -m compileall -q fure experiments tests` PASS; `ruff check fure experiments tests` PASS; pytest **126 passed in 3.30s** with `tests/test_robosuite_adapter.py` excluded from that core run.
+  - Robotics-enabled `robosuite-smoke` job: full `pytest -q` **126 passed in 2.41s**; robosuite smoke passed.
+  - The Panda gentle-touch calibration step produced `trial_count=6`, no aggregate result, no frozen friction configuration, and `evaluation_is_confirmatory=false`. Explicit result: **calibration did not pass; held-out seeds 11/23/37 were not run**. Workflow success is software/step execution status, not experimental validation.
+  - PME v0.4 repeated-session benchmark artifacts were produced. At higher noise, the recorded simulation comparison is 4 vs 12 mean probe episodes per four sessions and 1.587% vs 5.284% MARE, with 119/120 vs 66/120 observations within 5%; one false-STALE event occurred among 60 unchanged checks. At lower noise, cold-start had better error (0.96% vs 1.60%). This is a deterministic one-dimensional simulated mass-identification benchmark, not physical-robot performance.
+  - Cross-embodiment pipeline: 4/4 deterministic synthetic fixture checks passed; no physical Panda→SO-101→UR5e transfer is demonstrated. High-noise fixture fails closed to `INSUFFICIENT_EVIDENCE` / `HUMAN_REVIEW_REQUIRED`.
+
+**Verified Seed 401 media package**
+- Archived GitHub Actions artifact [17265607943 — fure-physical-memory-os-demo-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50385409386/artifacts/17265607943) was downloaded and inspected; expiry recorded as **2027-01-17**.
+- It contains landscape 1920×1080 and portrait 1080×1920 H.264 MP4s, each 20 fps / 108 frames / 5.4 seconds, the JSON safety manifest, and preview GIF.
+- Manifest records Panda / robosuite Lift / seed 401; `simulation_only=true`, `offline_analysis_only=true`, `actuation_authorized=false`. Recorded slip values are 3.1345 mm baseline vs 0.6707 mm Fure-labelled in one calibration trial only. Aggregate calibration gate did not pass; held-out seeds 11/23/37 remained unrun. Replay is post-processed; this is not physical sensor or hardware evidence.
+
+**External discussion materials created locally (not committed / not sent)**
+- `Fure_Robotics_PreSeed_Discussion_Deck_10_Slides.pptx` and PDF: 10-slide, evidence-limited research-stage partner discussion deck.
+- `Fure_Robotics_Executive_Memo_One_Page.docx` and PDF: one-page summary of current product boundary, evidence, customer hypotheses, and readiness gaps.
+- `Fure_Robotics_Brand_IP_Readiness_Checklist.docx` and PDF: parent/guardian + qualified counsel triage checklist. Status is **NOT READY TO FILE**. Current blockers: name inconsistency (`Fure Robotics` vs legacy `Duna`; historical `METIS` attribution), no selected repository software license, no verified legal entity/mark owner/signatory, no comprehensive clearance search or counsel opinion, and no confirmed goods/services or filing basis.
+- These are working drafts for review, not an investment offer, legal opinion, trademark clearance, validated product claim, or request for unsupervised hardware access.
+
+**January partner/outreach queue**
+- UT Dallas faculty emails are prepared as drafts only: Prof. Yu Xiang (`yu.xiang@utdallas.edu`), Prof. Justin Ruths (`jruths@utdallas.edu`), and Prof. Yonas Tadesse (`yonas.tadesse@utdallas.edu`). Official faculty/lab pages were checked on 2026-12-19.
+- 1517 Fund has an official website inquiry form that explicitly includes current high-school/undergraduate students. Any inquiry should ask about eligibility and parent/guardian requirements; no assumption of investment or grant eligibility is made.
+- **2027-01-02 is a Saturday**. Use that date for draft review and preparation; after parent/guardian approval, consider sending faculty messages on **Monday 2027-01-04**.
+- Emergent Ventures is an application channel, not a general cold-email target. Its official rules say applicants must be at least 13 and that applications must not be AI-written; AI is permitted only for proofreading. Therefore no AI-authored application narrative is prepared. The applicant must write any application independently and follow the program's one-application-per-applicant/project rule.
+- No emails, website forms, applications, or funding requests were submitted or sent in this session.
+
+**Physical evaluation and safety boundary**
+- Any Panda / SO-101 evaluation remains a proposal for supervised, institutionally approved research discussion with parent/guardian involvement and qualified lab staff. This repository and its media authorize no physical robot operation or actuation.
+- Preserve all existing fail-closed / offline-only boundaries. Do not turn a simulation receipt, CI success, or a static concept visualization into a hardware-performance or safety claim.
