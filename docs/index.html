@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en" data-actuation-authorized="false">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Fure Robotics four-object interactive browser concept sandbox. Visual storyboard only; no robot connection or actuation.">
+  <meta name="fure-concept-visualization" content="true">
+  <meta name="fure-simulation-only" content="true">
+  <meta name="fure-actuation-authorized" content="false">
+  <title>FURE // Interactive Browser Concept Sandbox</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070a10;
+      --panel: #0d1420;
+      --panel-2: #101a29;
+      --line: #223247;
+      --text: #eff6ff;
+      --muted: #8da0b7;
+      --cyan: #63e6f2;
+      --green: #5fe0ad;
+      --amber: #f5c36a;
+      --red: #f27f89;
+      --shadow: 0 18px 60px rgba(0,0,0,.32);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: clamp(16px, 3vw, 34px);
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 50% -20%, rgba(52,111,153,.2), transparent 42%),
+        radial-gradient(ellipse at 90% 55%, rgba(26,81,103,.11), transparent 35%),
+        var(--bg);
+      font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button { font: inherit; }
+    .shell { width: min(1440px, 100%); margin: 0 auto; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-bottom:20px; border-bottom:1px solid var(--line); }
+    .brand { display:flex; align-items:center; gap:14px; }
+    .brand-mark { display:grid; place-items:center; width:40px; height:40px; border:1px solid rgba(99,230,242,.42); border-radius:12px; color:var(--cyan); font-weight:800; letter-spacing:.08em; background:linear-gradient(145deg,rgba(99,230,242,.14),rgba(99,230,242,.02)); }
+    .brand-name { font-size:15px; font-weight:800; letter-spacing:.22em; }
+    .brand-sub { margin-top:2px; color:var(--muted); font-size:10px; letter-spacing:.16em; text-transform:uppercase; }
+    .lock-badge { display:flex; align-items:center; gap:9px; padding:8px 12px; border:1px solid rgba(95,224,173,.35); border-radius:999px; color:var(--green); background:rgba(95,224,173,.07); font:700 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.06em; }
+    .lock-dot { width:7px; height:7px; border-radius:50%; background:var(--green); box-shadow:0 0 12px rgba(95,224,173,.7); }
+    .hero { display:flex; justify-content:space-between; align-items:end; gap:24px; padding:34px 0 22px; }
+    .eyebrow { margin-bottom:8px; color:var(--cyan); font:700 10px/1.2 ui-monospace, monospace; letter-spacing:.2em; text-transform:uppercase; }
+    h1 { margin:0; font-size:clamp(26px,4vw,42px); line-height:1.08; letter-spacing:-.045em; }
+    .hero-copy { max-width:700px; margin:12px 0 0; color:var(--muted); font-size:14px; }
+    .hero-stamp { flex:0 0 auto; padding:12px 14px; border:1px solid var(--line); border-radius:12px; color:#b7c7d9; background:rgba(13,20,32,.7); font:11px/1.55 ui-monospace, monospace; text-align:right; }
+    .disclosure { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; padding:11px 14px; border:1px solid rgba(99,230,242,.19); border-radius:10px; color:#b7c9d9; background:rgba(99,230,242,.045); font-size:11px; }
+    .disclosure strong { color:var(--cyan); font-family:ui-monospace, monospace; }
+    .toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; padding:22px 0 16px; }
+    .control-group { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .control-label { margin-right:4px; color:var(--muted); font:700 10px/1.2 ui-monospace, monospace; letter-spacing:.14em; text-transform:uppercase; }
+    .chip, .object-button, .run-button { border:1px solid var(--line); border-radius:9px; color:#bdcada; background:#0c1420; cursor:pointer; transition:border-color .18s ease, background .18s ease, color .18s ease, transform .18s ease; }
+    .chip { padding:8px 12px; font-size:11px; }
+    .chip:hover, .object-button:hover { border-color:#4d8295; color:var(--text); }
+    .chip[aria-pressed="true"], .object-button[aria-pressed="true"] { border-color:rgba(99,230,242,.65); color:var(--cyan); background:rgba(99,230,242,.09); box-shadow:inset 0 0 0 1px rgba(99,230,242,.08); }
+    .run-button { display:inline-flex; align-items:center; gap:10px; padding:10px 16px; border-color:transparent; color:#061116; background:linear-gradient(105deg,#74edf0,#70d8c2); font-size:12px; font-weight:800; letter-spacing:.02em; box-shadow:0 8px 28px rgba(57,211,207,.16); }
+    .run-button:hover { transform:translateY(-1px); filter:brightness(1.06); }
+    .run-button:focus-visible, .chip:focus-visible, .object-button:focus-visible { outline:2px solid var(--cyan); outline-offset:3px; }
+    .object-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; margin:0 0 18px; }
+    .object-button { min-height:58px; padding:10px 12px; text-align:left; font-size:11px; line-height:1.35; }
+    .object-button .number { display:block; margin-bottom:4px; color:var(--muted); font:10px ui-monospace, monospace; }
+    .stage-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .panel { min-width:0; padding:16px; border:1px solid var(--line); border-radius:15px; background:linear-gradient(150deg,rgba(16,26,41,.96),rgba(9,14,23,.98)); box-shadow:var(--shadow); }
+    .panel-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:13px; }
+    .panel-kicker { color:var(--muted); font:700 9px ui-monospace,monospace; letter-spacing:.16em; text-transform:uppercase; }
+    .panel-title { margin-top:4px; font-size:14px; font-weight:750; }
+    .state-pill { flex:0 0 auto; padding:6px 9px; border:1px solid rgba(245,195,106,.33); border-radius:7px; color:var(--amber); background:rgba(245,195,106,.07); font:700 9px ui-monospace,monospace; letter-spacing:.08em; }
+    .state-pill.current { border-color:rgba(95,224,173,.35); color:var(--green); background:rgba(95,224,173,.07); }
+    .state-pill.stale { border-color:rgba(245,195,106,.38); color:var(--amber); background:rgba(245,195,106,.08); }
+    .visual-stage { position:relative; display:grid; place-items:center; min-height:250px; overflow:hidden; border:1px solid #1c2a3b; border-radius:11px; background:radial-gradient(ellipse at 50% 42%,rgba(48,91,115,.26),transparent 42%),linear-gradient(160deg,#0a111c,#070b12 72%); }
+    .visual-stage::before, .visual-stage::after { content:""; position:absolute; inset:16px; border:1px solid rgba(100,152,177,.09); border-radius:8px; pointer-events:none; }
+    .visual-stage::after { inset:30px; border-style:dashed; opacity:.5; }
+    .stage-label { position:absolute; z-index:2; top:13px; left:15px; color:#6f879e; font:9px ui-monospace,monospace; letter-spacing:.14em; text-transform:uppercase; }
+    .crosshair { position:absolute; width:180px; height:180px; border:1px solid rgba(99,230,242,.14); border-radius:50%; transition:transform .1s linear; }
+    .crosshair::before, .crosshair::after { content:""; position:absolute; background:rgba(99,230,242,.15); }
+    .crosshair::before { top:50%; left:-14px; right:-14px; height:1px; }
+    .crosshair::after { left:50%; top:-14px; bottom:-14px; width:1px; }
+    .orbit { position:absolute; width:218px; height:218px; border:1px dashed rgba(99,230,242,.18); border-radius:50%; transition:transform .1s linear; }
+    .orbit::before { content:""; position:absolute; left:50%; top:-4px; width:7px; height:7px; border-radius:50%; background:var(--cyan); box-shadow:0 0 14px var(--cyan); }
+    .object-wrap { position:relative; z-index:1; display:grid; place-items:center; width:140px; height:140px; }
+    .object-shape { position:relative; display:grid; place-items:center; width:74px; height:74px; border:1px solid rgba(255,255,255,.54); background:linear-gradient(145deg,rgba(120,227,239,.72),rgba(31,104,130,.58)); box-shadow:0 0 42px rgba(99,230,242,.19), inset 0 0 22px rgba(255,255,255,.12); transition:transform .1s linear, border-radius .2s ease; }
+    .object-shape.grape { width:61px; height:61px; border-radius:50%; background:radial-gradient(circle at 32% 27%,#e7b4ee,#9863ba 45%,#513b82); box-shadow:0 0 36px rgba(190,128,225,.2),inset -8px -10px 18px rgba(30,13,49,.25); }
+    .object-shape.vial { width:48px; height:88px; border-radius:12px 12px 10px 10px; background:linear-gradient(90deg,rgba(139,220,246,.18),rgba(180,236,249,.6) 48%,rgba(93,166,202,.22)); }
+    .object-shape.vial::before { content:""; position:absolute; top:-13px; width:24px; height:14px; border:1px solid rgba(194,236,248,.65); border-radius:4px 4px 2px 2px; background:rgba(126,185,208,.4); }
+    .object-shape.capsule { width:47px; height:92px; border-radius:999px; transform:rotate(38deg); background:linear-gradient(90deg,#8c9db8 0 48%,#29384f 49% 100%); }
+    .object-shape.capsule::after { content:""; position:absolute; left:0; right:0; top:50%; border-top:1px solid rgba(230,240,255,.55); }
+    .object-shape.microcube { width:76px; height:76px; border-radius:8px; transform:rotate(30deg) skew(-5deg,-5deg); background:linear-gradient(135deg,#f5c36a,#9b692e); box-shadow:0 0 38px rgba(245,195,106,.2),inset -10px -10px 18px rgba(39,22,8,.3); }
+    .object-caption { position:absolute; bottom:14px; color:#91a6ba; font:10px ui-monospace,monospace; letter-spacing:.08em; text-align:center; }
+    .object-name { color:var(--text); font-size:14px; font-weight:750; }
+    .object-description { min-height:36px; margin:5px 0 0; color:var(--muted); font-size:11px; }
+    .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:12px; }
+    .metric { padding:10px; border:1px solid #1d2b3d; border-radius:9px; background:rgba(5,10,17,.48); }
+    .metric-label { color:#7890a7; font:700 8px ui-monospace,monospace; letter-spacing:.12em; text-transform:uppercase; }
+    .metric-value { margin-top:5px; color:var(--cyan); font:700 17px ui-monospace,monospace; font-variant-numeric:tabular-nums; }
+    .metric-note { margin-top:3px; color:#72869a; font-size:9px; }
+    .timeline { margin-top:16px; padding:13px 14px; border:1px solid var(--line); border-radius:11px; background:rgba(11,18,29,.7); }
+    .timeline-top { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font:10px ui-monospace,monospace; }
+    .timeline-track { position:relative; display:grid; grid-template-columns:35fr 37fr 28fr; gap:4px; height:8px; margin:11px 0 8px; overflow:hidden; border-radius:99px; background:#1a2736; }
+    .timeline-segment { border-radius:99px; opacity:.42; transition:opacity .2s ease,filter .2s ease; }
+    .timeline-segment.active { opacity:1; filter:brightness(1.25); }
+    .timeline-segment.one { background:var(--green); }
+    .timeline-segment.two { background:var(--amber); }
+    .timeline-segment.three { background:var(--cyan); }
+    .timeline-legend { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; color:#879bb0; font-size:9px; }
+    .timeline-legend b { color:#c5d5e4; font-weight:650; }
+    .evidence-footer { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:18px; }
+    .receipt { padding:15px; border:1px solid #273448; border-radius:12px; background:rgba(12,18,29,.78); }
+    .receipt-kicker { color:var(--amber); font:700 9px ui-monospace,monospace; letter-spacing:.15em; text-transform:uppercase; }
+    .receipt h2 { margin:7px 0 5px; font-size:13px; }
+    .receipt p { margin:0; color:#9aacc0; font-size:11px; }
+    .receipt strong { color:var(--text); font-variant-numeric:tabular-nums; }
+    .receipt-warning { display:block; margin-top:9px; color:#e5bd79; font-size:10px; }
+    .bottom-note { margin:16px 0 0; color:#74889c; font-size:10px; text-align:center; }
+    @media (max-width: 900px) { .hero { align-items:start; flex-direction:column; } .hero-stamp { text-align:left; } .object-nav { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media (max-width: 680px) { body { padding:14px; } .topbar { align-items:flex-start; flex-direction:column; } .stage-grid, .evidence-footer { grid-template-columns:1fr; } .toolbar { align-items:flex-start; flex-direction:column; } .run-button { width:100%; justify-content:center; } .metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } .metric-value { font-size:14px; } .visual-stage { min-height:220px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">F</div>
+        <div><div class="brand-name">FURE</div><div class="brand-sub">Physical Memory Engine · Research Interface</div></div>
+      </div>
+      <div class="lock-badge"><span class="lock-dot" aria-hidden="true"></span> ACTUATION_AUTHORIZED = FALSE</div>
+    </header>
+
+    <section class="hero" aria-labelledby="page-title">
+      <div>
+        <div class="eyebrow">Interactive Browser Concept Sandbox</div>
+        <h1 id="page-title">Physical memory, made visible.</h1>
+        <p class="hero-copy">A four-object, side-by-side visual storyboard for exploring evidence lifecycle concepts. The selected embodiment is a display label only; this page does not connect to, simulate, or control a robot.</p>
+      </div>
+      <div class="hero-stamp">BUILD&nbsp; / &nbsp;CONCEPT-01<br>RENDER MODE&nbsp; / &nbsp;BROWSER-ONLY</div>
+    </section>
+
+    <div class="disclosure" role="note" aria-label="Safety and evidence disclosure">
+      <strong>concept_visualization=True</strong>
+      <strong>simulation_only=True</strong>
+      <strong>actuation_authorized=False</strong>
+      <span>All on-page indices and state changes are illustrative concept states, not sensor telemetry or measured performance.</span>
+    </div>
+
+    <section class="toolbar" aria-label="Sandbox controls">
+      <div class="control-group" role="group" aria-label="Embodiment display selector">
+        <span class="control-label">Embodiment label</span>
+        <button class="chip" type="button" data-embodiment="Panda" aria-pressed="true">Panda</button>
+        <button class="chip" type="button" data-embodiment="SO-101" aria-pressed="false">SO-101</button>
+        <button class="chip" type="button" data-embodiment="UR5e" aria-pressed="false">UR5e</button>
+      </div>
+      <button id="run-sequence" class="run-button" type="button" aria-describedby="run-disclaimer">▶ Run / Trigger Perturbation</button>
+    </section>
+    <p id="run-disclaimer" class="bottom-note" style="margin:0 0 13px;text-align:left">Button runs a timed visual storyboard only; it sends no commands and causes no physical or simulated contact event.</p>
+
+    <nav class="object-nav" aria-label="Choose a concept object">
+      <button class="object-button" type="button" data-object="grape" aria-pressed="true"><span class="number">01 / OBJECT</span>Fragile Grape</button>
+      <button class="object-button" type="button" data-object="vial" aria-pressed="false"><span class="number">02 / OBJECT</span>Mini Glass Vial</button>
+      <button class="object-button" type="button" data-object="capsule" aria-pressed="false"><span class="number">03 / OBJECT</span>Hollow Capsule</button>
+      <button class="object-button" type="button" data-object="microcube" aria-pressed="false"><span class="number">04 / OBJECT</span>Weighted 18× Micro-Cube</button>
+    </nav>
+
+    <section class="stage-grid" aria-label="Illustrative concept comparison">
+      <article class="panel">
+        <div class="panel-head">
+          <div><div class="panel-kicker">Storyboard A / Reference absent</div><div class="panel-title">Baseline concept panel</div></div>
+          <span id="left-state" class="state-pill">NO MEMORY · CONCEPT</span>
+        </div>
+        <div class="visual-stage">
+          <span class="stage-label">VISUAL STATE / A</span>
+          <div class="crosshair" aria-hidden="true"></div><div class="orbit" aria-hidden="true"></div>
+          <div class="object-wrap"><div id="left-object" class="object-shape grape" aria-hidden="true"></div></div>
+          <span id="left-caption" class="object-caption">01 · FRAGILE GRAPE</span>
+        </div>
+        <div class="object-name" id="left-object-name">01 · Fragile Grape</div>
+        <p class="object-description" id="left-description">A fragile-object proxy shown as a static visual token; no contact model is running.</p>
+        <div class="metrics" aria-label="Illustrative display indices">
+          <div class="metric"><div class="metric-label">Illustrative index A</div><div class="metric-value" id="left-index-a">0.45</div><div class="metric-note">unitless · not measured</div></div>
+          <div class="metric"><div class="metric-label">Storyboard phase</div><div class="metric-value" id="left-phase">01 / 03</div><div class="metric-note">visual sequence</div></div>
+          <div class="metric"><div class="metric-label">Data source</div><div class="metric-value">NONE</div><div class="metric-note">no sensor input</div></div>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <div><div class="panel-kicker">Storyboard B / Versioned record</div><div class="panel-title">Physical-memory concept panel</div></div>
+          <span id="right-state" class="state-pill current">CURRENT · CONCEPT</span>
+        </div>
+        <div class="visual-stage">
+          <span class="stage-label">VISUAL STATE / B</span>
+          <div id="right-crosshair" class="crosshair" aria-hidden="true"></div><div id="right-orbit" class="orbit" aria-hidden="true"></div>
+          <div class="object-wrap"><div id="right-object" class="object-shape grape" aria-hidden="true"></div></div>
+          <span id="right-caption" class="object-caption">01 · FRAGILE GRAPE</span>
+        </div>
+        <div class="object-name" id="right-object-name">01 · Fragile Grape</div>
+        <p class="object-description" id="right-description">A versioned-memory state is illustrated as a labelled storyboard, not a computed decision.</p>
+        <div class="metrics" aria-label="Illustrative display indices">
+          <div class="metric"><div class="metric-label">Illustrative index B</div><div class="metric-value" id="right-index-b">0.72</div><div class="metric-note">unitless · not measured</div></div>
+          <div class="metric"><div class="metric-label">Lifecycle label</div><div class="metric-value" id="right-lifecycle">CURRENT</div><div class="metric-note">concept state only</div></div>
+          <div class="metric"><div class="metric-label">Evidence input</div><div class="metric-value">NONE</div><div class="metric-note">scripted display</div></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="timeline" aria-label="Illustrative state sequence">
+      <div class="timeline-top"><span>ILLUSTRATIVE LIFECYCLE TIMELINE</span><span id="elapsed-label">PAUSED · 0.0 s</span></div>
+      <div class="timeline-track" aria-hidden="true">
+        <span id="segment-one" class="timeline-segment one active"></span>
+        <span id="segment-two" class="timeline-segment two"></span>
+        <span id="segment-three" class="timeline-segment three"></span>
+      </div>
+      <div class="timeline-legend">
+        <span><b>01</b> CURRENT · CONCEPT</span>
+        <span><b>02</b> STALE · CONCEPT</span>
+        <span><b>03</b> CURRENT · CONCEPT</span>
+      </div>
+    </section>
+
+    <section class="evidence-footer" id="historical-evidence" aria-labelledby="evidence-title">
+      <article class="receipt">
+        <div class="receipt-kicker">Separate historical evidence receipt</div>
+        <h2 id="evidence-title">Seed 401 · single illustrative MuJoCo calibration trial</h2>
+        <p>Historical recorded slip: <strong>0.6707 mm</strong> in the Fure-labelled trial versus <strong>3.1345 mm</strong> in the baseline trial.</p>
+        <span class="receipt-warning">The aggregate calibration gate did NOT pass. This single historical trial is not produced by this browser preview and does not validate these four object scenes.</span>
+      </article>
+      <article class="receipt">
+        <div class="receipt-kicker">Separate historical evidence receipt</div>
+        <h2>PME v0.4 · repeated-session benchmark</h2>
+        <p><strong>4 vs. 12</strong> mean probe episodes per four-session sequence in the historical METIS benchmark record.</p>
+        <span class="receipt-warning">This is a separate historical software/simulation benchmark, not a contact-safety result, physical robot measurement, or output of this sandbox.</span>
+      </article>
+    </section>
+
+    <p class="bottom-note">Browser-only concept visualization · no robot model, SDK, network service, physics engine, sensor stream, actuator, or hardware connection is loaded.</p>
+  </main>
+
+  <script>
+    "use strict";
+    const ACTUATION_AUTHORIZED = false;
+    const SAFETY_FLAGS = Object.freeze({
+      concept_visualization: true,
+      simulation_only: true,
+      actuation_authorized: ACTUATION_AUTHORIZED
+    });
+
+    const OBJECTS = Object.freeze({
+      grape: {
+        label: "01 · Fragile Grape",
+        short: "01 · FRAGILE GRAPE",
+        description: "A fragile-object proxy shown as a static visual token; no contact model is running.",
+        indexA: "0.45", indexB: "0.72"
+      },
+      vial: {
+        label: "02 · Mini Glass Vial",
+        short: "02 · MINI GLASS VIAL",
+        description: "A glass-vial silhouette used for interface context only; no friction or slip is calculated.",
+        indexA: "0.31", indexB: "0.68"
+      },
+      capsule: {
+        label: "03 · Hollow Capsule",
+        short: "03 · HOLLOW CAPSULE",
+        description: "A hollow-capsule silhouette; shape and lifecycle labels are illustrative, not physical estimates.",
+        indexA: "0.26", indexB: "0.81"
+      },
+      microcube: {
+        label: "04 · Weighted 18× Micro-Cube",
+        short: "04 · WEIGHTED 18× MICRO-CUBE",
+        description: "An 18× concept label relative to the capsule reference; no payload is sensed or applied.",
+        indexA: "0.18", indexB: "0.64"
+      }
+    });
+
+    let selectedObject = "grape";
+    let selectedEmbodiment = "Panda";
+    let elapsedSeconds = 0;
+    let running = false;
+    let lastTimestamp = null;
+    const SEQUENCE_DURATION_SECONDS = 6;
+
+    const byId = (id) => document.getElementById(id);
+    const statePill = byId("right-state");
+    const progressSegments = [byId("segment-one"), byId("segment-two"), byId("segment-three")];
+
+    function setObject(key) {
+      if (!Object.prototype.hasOwnProperty.call(OBJECTS, key)) return;
+      selectedObject = key;
+      const item = OBJECTS[key];
+      for (const side of ["left", "right"]) {
+        const shape = byId(side + "-object");
+        shape.className = "object-shape " + key;
+        byId(side + "-caption").textContent = item.short;
+        byId(side + "-object-name").textContent = item.label;
+        byId(side + "-description").textContent = item.description;
+      }
+      byId("left-index-a").textContent = item.indexA;
+      byId("right-index-b").textContent = item.indexB;
+      document.querySelectorAll("[data-object]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.object === key));
+      });
+      renderSequenceState();
+    }
+
+    function setEmbodiment(label) {
+      selectedEmbodiment = label;
+      document.querySelectorAll("[data-embodiment]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.embodiment === label));
+      });
+      // This is a display label only; there is no embodiment adapter or connection.
+    }
+
+    function phaseForProgress(progress) {
+      if (progress < 0.35) return 0;
+      if (progress < 0.72) return 1;
+      return 2;
+    }
+
+    function renderSequenceState() {
+      const progress = running ? Math.min(1, elapsedSeconds / SEQUENCE_DURATION_SECONDS) : 0;
+      const phase = phaseForProgress(progress);
+      const names = ["CURRENT", "STALE", "CURRENT"];
+      const currentName = names[phase];
+      statePill.textContent = currentName + " · CONCEPT";
+      statePill.className = "state-pill " + (phase === 1 ? "stale" : "current");
+      byId("right-lifecycle").textContent = currentName;
+      byId("left-phase").textContent = String(phase + 1).padStart(2, "0") + " / 03";
+      progressSegments.forEach((segment, index) => {
+        segment.classList.toggle("active", index === phase);
+      });
+      const rotation = progress * 210;
+      byId("right-orbit").style.transform = "rotate(" + rotation + "deg)";
+      byId("right-crosshair").style.transform = "rotate(" + (-rotation * 0.55) + "deg)";
+      byId("elapsed-label").textContent = (running ? "RUNNING" : "PAUSED") + " · " + elapsedSeconds.toFixed(1) + " s";
+    }
+
+    function startConceptSequence() {
+      // Intentionally starts only a browser storyboard. No robot or physics action exists here.
+      elapsedSeconds = 0;
+      running = true;
+      renderSequenceState();
+    }
+
+    document.querySelectorAll("[data-object]").forEach((button) => {
+      button.addEventListener("click", () => setObject(button.dataset.object));
+    });
+    document.querySelectorAll("[data-embodiment]").forEach((button) => {
+      button.addEventListener("click", () => setEmbodiment(button.dataset.embodiment));
+    });
+    byId("run-sequence").addEventListener("click", startConceptSequence);
+
+    function animate(timestamp) {
+      if (lastTimestamp === null) lastTimestamp = timestamp;
+      const dt = Math.max(0, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+      if (running) {
+        elapsedSeconds = Math.min(SEQUENCE_DURATION_SECONDS, elapsedSeconds + dt);
+        if (elapsedSeconds >= SEQUENCE_DURATION_SECONDS) running = false;
+        renderSequenceState();
+      }
+      requestAnimationFrame(animate);
+    }
+
+    // Fail-closed display contract: the flags are asserted and actuation remains unavailable.
+    if (
+      SAFETY_FLAGS.concept_visualization !== true ||
+      SAFETY_FLAGS.simulation_only !== true ||
+      SAFETY_FLAGS.actuation_authorized !== false ||
+      ACTUATION_AUTHORIZED !== false
+    ) {
+      byId("run-sequence").disabled = true;
+      byId("run-sequence").textContent = "PREVIEW LOCKED";
+    }
+
+    setObject(selectedObject);
+    setEmbodiment(selectedEmbodiment);
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
