@@ -1012,3 +1012,52 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - This branch is independent of the merged four-object MP4 concept film and does not modify its source renderer.
 - PR #18 remains draft / open / unmerged. Do not merge automatically.
 - Review the preview in a browser and keep the visual-only / illustrative-evidence boundary intact. Any future robot integration or physical testing is a separate project requiring appropriate adult, institutional, and qualified-lab oversight; this page authorizes no actuation.
+
+
+### 2026-12-18 — ARTICULATED ARM CONCEPT VISUALS — FINAL LOCK
+
+**Branch / PR**
+- Workstream branch: `feat/full-articulated-arm-visuals`, created from `main` at `6fc081d2a2bffe8c7c528fc542d56ff4072664c1`.
+- Opened [draft PR #19 — Replace concept tokens with static articulated arm visuals](https://github.com/bio-ctrl/fure-robotics/pull/19), targeting `main`.
+- Implementation head verified by the final pre-ledger CI runs: `50433d489fa34e7b720d5d12240ade1464ec4d7c`.
+- PR #19 remains open / draft / unmerged. No merge was performed.
+- `main` remained at `6fc081d2a2bffe8c7c528fc542d56ff4072664c1` during implementation and verification.
+
+**Files added / changed**
+1. `docs/index.html` — replaced the crosshair / centered-token scenes in both comparison panels with a fixed two-link arm illustration, shoulder/elbow/wrist joints, wrist housing, and open parallel two-finger claw. The four object selectors, embodiment display pills, and historical-evidence footer remain.
+2. `experiments/render_fast_micro_touch_sim.py` — replaced decorative finger-rim graphics with static arm / wrist / open-claw artwork across the four 45-frame object scenes.
+3. `tests/test_interactive_web_sandbox.py` — added checks for both articulated SVG illustrations, two arm links per panel, wrist housing, open finger elements, absence of crosshair/orbit art, fixed geometry, delta-time lifecycle UI, and safety disclosures.
+4. `tests/test_render_fast_micro_touch_sim.py` — added manifest, per-frame, and static-arm-contract assertions.
+5. `.github/workflows/render-fast-micro-touch.yml` — added this branch to push rendering and validated offline-analysis, arm-contract, per-frame safety, frame-count, FPS, decode, and output-dimension requirements before artifact upload.
+6. `.github/workflows/tests.yml` — includes this branch in the presentation-only non-manipulation test scope and skips the robosuite manipulation job.
+7. `README.md` — updated the Interactive Browser Concept Sandbox description to describe the static arm/claw reference pose and lifecycle-only highlights.
+8. `STATUS.md` — this dated append-only final checkpoint; all prior entries were retained.
+
+**Scope and safety lock**
+- The arm artwork is a **static reference pose**. It shows two links, shoulder/elbow/wrist joints, wrist housing, and an open parallel claw above each object with a visible gap.
+- No robot reach, joint trajectory, gripper closure, contact, lift, perturbation, slip/drop recovery, adaptive grasp, set-down, control policy, sensor stream, robot model, SDK, ROS connection, or physical hardware action was implemented or executed. Only illustrative lifecycle labels and highlight colors vary with the browser / render timeline.
+- Browser disclosure and MP4 manifest root plus every frame set `concept_visualization=True`, `simulation_only=True`, `offline_analysis_only=True`, and `actuation_authorized=False`. Explicit browser lock: `ACTUATION_AUTHORIZED = FALSE`.
+- The render manifest explicitly records `robot_arm_motion_executed=False`, `gripper_motion_executed=False`, and `object_interaction_executed=False`; measured force and slip values remain `null`.
+- **Seed 401** remains a separate historical single illustrative MuJoCo calibration trial: Fure-labelled slip 0.6707 mm vs baseline 3.1345 mm; aggregate calibration gate did **not** pass.
+- **PME v0.4** remains a separate historical METIS benchmark receipt: 4 vs 12 average probe episodes per four-session sequence. Neither historical receipt validates the current visual scenes.
+
+**Verification receipts — implementation head `50433d4`**
+- Default CI [run 50450942325](https://github.com/bio-ctrl/fure-robotics/actions/runs/50450942325) completed **SUCCESS**.
+  - Exact compile command: `python -m compileall -q fure experiments tests` — **PASS**.
+  - Exact Ruff command: `ruff check fure experiments tests` — **PASS** (`All checks passed!`).
+  - Non-manipulation repository pytest command: `pytest -q --ignore=tests/test_manipulation_showdown.py --ignore=tests/test_recovery_loop.py --ignore=tests/test_robosuite_adapter.py` — **84 passed in 3.23s**.
+  - The three manipulation-focused modules were excluded from this presentation-only scope; therefore this is not reported as an unfiltered full-suite run.
+  - `robosuite-smoke` and the standard repeated-session MuJoCo benchmark step were **SKIPPED**. The high-noise sensitivity benchmark step completed successfully.
+  - Cross-arm offline evidence artifact [17294601387](https://github.com/bio-ctrl/fure-robotics/actions/runs/50450942325/artifacts/17294601387).
+  - Repeated-session benchmark artifact [17294930550](https://github.com/bio-ctrl/fure-robotics/actions/runs/50450942325/artifacts/17294930550).
+- Render workflow [run 50450942275](https://github.com/bio-ctrl/fure-robotics/actions/runs/50450942275) completed **SUCCESS**.
+  - Both MP4 outputs were decoded and verified at **30 fps**, **180 frames**, and requested dimensions: landscape 1920×1080; portrait 1080×1920.
+  - The JSON manifest root and all 180 frame records passed all four safety-flag assertions and static-arm/no-interaction assertions.
+  - Uploaded [artifact 17294592037 — fure-fast-micro-touch-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50450942275/artifacts/17294592037), containing `fure_fast_micro_touch_16x9.mp4`, `fure_fast_micro_touch_9x16.mp4`, and `fure_fast_micro_touch.json`. GitHub reported it present and not expired; expiry **2027-01-18**.
+- The render and test checks above ran against implementation head `50433d4`; this final commit only appends this ledger entry.
+
+**Scope isolation and outreach schedule**
+- PR #7 / `fix/ur5e-grasp-alignment`, `feat/lerobot-so101-adapter`, and PR #15 were not modified by this workstream.
+- PR #19 remains draft / open / unmerged pending review. Do not merge automatically.
+- Preserve the existing schedule: **2027-01-02** — begin parent/guardian-aware research and funding outreach using reviewed materials. Keep the **2027-01-15** target for the 10-slide pitch deck, 1-page memo, and parent/guardian-led legal / USPTO trademark-readiness review.
+- Next review step: inspect both MP4 aspect ratios and the JSON manifest from artifact 17294592037 before its 2027-01-18 expiry. This branch authorizes no robot operation or actuation.
