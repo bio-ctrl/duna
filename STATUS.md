@@ -909,3 +909,62 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 4. Preserve the existing roadmap reminders: begin parent/guardian-aware research/funding outreach from 2027-01-02; finalize the 10-slide pitch deck, 1-page memo, and parent/guardian-led legal / USPTO trademark-readiness review by 2027-01-15.
 
 **Resume cue:** on “hey start again,” read this final section, confirm PR #16 and the artifact state, then pick up the review and outreach preparation without rewriting prior STATUS.md history.
+
+
+### 2026-12-18 — FAST FOUR-OBJECT MICRO-TOUCH STUDIO CONCEPT FILM
+
+**Branch / PR**
+- Workstream: `feat/fast-micro-touch-sim`, based on the repository `main` state read before changes.
+- Opened [draft PR #17 — Fast four-object micro-touch studio concept film](https://github.com/bio-ctrl/fure-robotics/pull/17), targeting `main`.
+- Final implementation and CI-scope commit before this ledger-only append: `c8350642ebe3334cd407e5a34ea0636806d6edb2`.
+- `main` was not modified by this work.
+
+**Files added / changed**
+1. `experiments/render_fast_micro_touch_sim.py` — deterministic 2-D studio concept renderer; four consecutive object scenes, split-screen concept comparison, black-stage spotlight treatment, metallic rim-light graphic elements, rapid editorial sweep, and historical-receipt footer.
+2. `tests/test_render_fast_micro_touch_sim.py` — output shape, four-scene timing, manifest integrity, illustrative-value labels, separate receipt integrity, and no-simulator-import tests.
+3. `.github/workflows/render-fast-micro-touch.yml` — compile, Ruff, scoped pytest, landscape/portrait render, metadata/safety verification, and artifact upload; push, pull-request, and manual triggers.
+4. `.github/workflows/tests.yml` — branch-specific exclusions for manipulation-focused test modules and a guard that skips the separate robosuite manipulation job for this presentation-only PR. Existing behavior for other branches is retained.
+5. `STATUS.md` — this append-only dated entry; earlier ledger content was not rewritten.
+
+**Visual output and exact scope**
+- Four consecutive 1.5-second scenes: micro-sphere / grape-and-egg proxy; mini glass vial; hollow capsule; weighted micro-cube.
+- 6-second total timeline, 180 frames at 30 fps.
+- Landscape: `fure_fast_micro_touch_16x9.mp4`, 1920×1080, H.264.
+- Portrait: `fure_fast_micro_touch_9x16.mp4`, 1080×1920, H.264.
+- Manifest: `fure_fast_micro_touch.json`.
+- Presentation uses a pure-black stage, blurred overhead spotlight falloff, chrome-like abstract highlight motifs, and fast editorial sweep accents. These are 2-D visual effects; they do not represent a functional gripper or an object-transfer trajectory.
+- The four comparison panels are storyboard concepts, not executed fixed-gain or memory-aware controller trials. CURRENT / STALE labels are editorial states only.
+
+**Illustrative values and arithmetic**
+- Micro-sphere / grape-and-egg proxy: radius 14 mm, mass 0.015 kg, 0.60 N illustrative ceiling.
+- Mini vial: radius 12 mm, mass 0.040 kg, friction coefficient 0.09.
+- Hollow capsule: size 18 mm, mass 0.010 kg, illustrative low-stiffness label.
+- Weighted micro-cube: size 20 mm, mass 0.180 kg. This is **18×** the 0.010 kg capsule mass, not 12×; the renderer labels the arithmetic accurately.
+- Every scenario value is explicitly marked illustrative and unmeasured. The manifest root and every frame set `concept_visualization=True`, `simulation_only=True`, and `actuation_authorized=False`.
+
+**Evidence boundary**
+- No MuJoCo or robosuite physics was executed by this renderer; no robot model, policy, trajectory, controller, contact probe, force-control path, SDK, driver, or hardware interface is imported or run.
+- Root manifest records `mujoco_executed=False`, `robosuite_executed=False`, `robot_model_loaded=False`, and `robot_control_executed=False`.
+- Measured contact-force and slip fields are `null`; per-frame measured force and slip are also `null`.
+- Seed 401 is displayed separately as 3.1345 mm baseline vs 0.6707 mm Fure recorded slip. It remains one historical illustrative trial; its aggregate calibration gate did **not** pass.
+- PME v0.4 is displayed separately as 4 memory vs 12 cold-start mean probe episodes per four sessions. It is a historical METIS benchmark, not a contact-safety result for these scenes.
+- No physical hardware validation, contact-safety performance, or new measured physical-intelligence capability is claimed.
+
+**Verification and artifact receipts**
+- Dedicated render workflow [run 50444744681](https://github.com/bio-ctrl/fure-robotics/actions/runs/50444744681) completed **SUCCESS** on implementation head `c8350642ebe3334cd407e5a34ea0636806d6edb2`.
+  - `python -m compileall -q fure experiments tests` — **PASS**.
+  - `ruff check fure experiments tests` — **PASS** (`All checks passed!`).
+  - Scoped non-manipulation pytest — **73 passed in 3.21s**. The manipulation-focused modules `tests/test_manipulation_showdown.py`, `tests/test_recovery_loop.py`, and `tests/test_robosuite_adapter.py` were excluded.
+  - Both MP4s were decoded and checked for 180 frames, 30 fps, requested dimensions, and manifest safety flags.
+- Artifact [17291627430 — fure-fast-micro-touch-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50444744681/artifacts/17291627430) contains both MP4s and the JSON manifest. GitHub reported it present, not expired, with expiry **2027-01-18**.
+- Default PR checks [run 50444744682](https://github.com/bio-ctrl/fure-robotics/actions/runs/50444744682) completed **SUCCESS** on the same implementation head. The scoped pytest step reported **73 passed in 3.46s**; the separate `robosuite-smoke` job was **SKIPPED** by the new branch-specific guard. The default workflow's non-manipulation offline transfer and repeated-session benchmark steps completed.
+- **CI correction disclosure:** an earlier automatic default PR run [50444657465](https://github.com/bio-ctrl/fure-robotics/actions/runs/50444657465), started before the branch-specific guard was committed, also ran the repository's pre-existing robosuite smoke and manipulation-calibration job and completed successfully. This was an unintended consequence of the repository's broad PR trigger, not part of this concept-film implementation; no physical hardware was operated. The guard is now present on this branch, and the later current-head default run skipped that job. The earlier run is not used as evidence for this deliverable.
+
+**Scope isolation**
+- PR #7 / `fix/ur5e-grasp-alignment`, `feat/lerobot-so101-adapter`, and PR #15 were not edited by this feature branch.
+- PR #17 remains draft / open / unmerged. The feature branch is isolated from `main`.
+
+**Next steps**
+1. Review both aspect ratios and the JSON manifest from artifact 17291627430 before its 2027-01-18 expiry.
+2. Keep PR #17 draft until the presentation, evidence labels, and scope are reviewed.
+3. Any future simulator or physical-robot research must be scoped separately and receive appropriate adult, institutional, and qualified-lab oversight; this concept branch authorizes no actuation.
