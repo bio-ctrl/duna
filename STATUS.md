@@ -848,3 +848,64 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 4. **Maintain workstream isolation:** leave PR #7 / `fix/ur5e-grasp-alignment` and `feat/lerobot-so101-adapter` parked unless they are explicitly selected as the next task. Keep any future physical lab activity subject to parent/guardian involvement, institutional permission, and the lab's own safety review; this checkpoint does not authorize unsupervised operation or robot actuation.
 
 **Resume rule:** on “hey start again,” read this checkpoint and the latest repository state first, verify the artifact download, then continue the dated pitch/legal/outreach queue without rewriting historical STATUS.md entries.
+
+
+### 2026-12-18 — MULTI-OBJECT GENTLE INTUITION / OPEN-SOURCE ECOSYSTEM DELIVERY
+
+**Branch / PR**
+- Workstream: `feat/baymax-multi-object-os`, created from `main` at baseline commit `6de8d3cf9c235b3f1bda67a57f31427b92a7eb4b`.
+- Opened [draft PR #16 — Concept visualization: Multi-Object Gentle Intuition + open-source ecosystem](https://github.com/bio-ctrl/fure-robotics/pull/16), targeting `main`. It is open, draft, and unmerged. This PR is explicitly described as a concept visualization—not a MuJoCo / robosuite manipulation simulation.
+- Feature implementation head before this final ledger append: `2a46bfa58bee640a511aa4ffe66444506cea040e`.
+- `main` was not modified.
+
+**Files added**
+1. `experiments/render_cyberpunk_multi_object_film.py` — deterministic 9-second, 180-frame, 20 fps, 2-D concept-film renderer.
+2. `tests/test_render_cyberpunk_multi_object_film.py` — output geometry, timeline, research-receipt integrity, and manifest flag tests.
+3. `fure/adapters/vla_safety_wrapper.py` — value-free, non-actuating VLA/IL memory-context metadata adapter.
+4. `tests/test_vla_safety_wrapper.py` — CURRENT, STALE, and missing-record fail-closed tests.
+5. `docs/OPEN_SOURCE_ECOSYSTEM_MAP.md` — independently authored stack map, differentiation notes, license signals, and reuse cautions.
+6. `.github/workflows/render-cyberpunk-multi-object.yml` — dedicated render, scoped test, output verification, and artifact upload workflow.
+7. `STATUS.md` — this append-only ledger update; no prior section was edited or removed.
+
+**Truthful scope and fail-closed invariants**
+- The three object sequences are a **CONCEPT VISUALIZATION** produced by 2-D compositing. The renderer does not import or execute MuJoCo, robosuite, a Panda model, a robot SDK, a grasp policy, a force controller, a probe routine, or a hardware interface.
+- Grape force, cylinder friction, and payload mass values are explicitly illustrative scenario inputs, not measured multi-object telemetry. The manifest sets `measured_multi_object_telemetry=null` and each frame sets its measured telemetry flag to false.
+- Root code/manifest and every rendered frame preserve `simulation_only=True`, `offline_analysis_only=True`, and `actuation_authorized=False`. Manifest also records `physics_simulation_executed=False`, `mujoco_executed=False`, `robosuite_executed=False`, `robot_model_loaded=False`, and `robot_control_executed=False`.
+- The VLA wrapper reads only memory status, version, and evidence count. It always returns `HUMAN_REVIEW_REQUIRED`, `policy_execution_allowed=False`, `safe_force_bounds=None`, and `actuation_authorized=False`. It accepts no action payload and provides no force recommendation or robot command interface. It is not a validated universal-arm middleware or certified safety layer.
+- No physical robot was operated and no physical validation, universal cross-arm compatibility, or No Crush / No Drop performance claim was established.
+
+**Separate historical evidence receipts**
+- **Seed 401:** exact recorded values retained in the manifest: 3.1345 mm baseline slip and 0.6707 mm Fure slip (displayed as 3.13 mm and 0.67 mm). This remains one illustrative calibration trial; the aggregate calibration gate did **not** pass. It does not validate the three concept scenes.
+- **PME v0.4:** historical METIS PME v0.4 record reports 4 `metis_memory` vs 12 `cold_start` mean probe episodes per four sessions, across two noise levels and 30 trials per noise level. Historical naming and attribution are retained. This is separate from the multi-object concept film and is not a physical contact-safety result.
+
+**Open-source attribution review**
+- MuJoCo Playground: repository-root Apache-2.0 license checked.
+- LeRobot: repository-root Apache-2.0 license checked; upstream LICENSE also contains third-party MIT notices for derived components.
+- robosuite: repository-root MIT license checked; its LICENSE notes a partial MuJoCo implementation under Apache-2.0.
+- RoboMemArena: project/repository reviewed as a 26-task robotic-memory benchmark; no repository-root LICENSE file was found at the checked public path. Its code/data/assets are not reused; verify applicable terms before any future adoption.
+- No upstream source code, weights, robot models, datasets, images, or substantial text was copied into this change. The ecosystem document links the upstream projects and their license files.
+
+**Verification and artifact receipts**
+- First render workflow [run 50442851217](https://github.com/bio-ctrl/fure-robotics/actions/runs/50442851217): compileall and Ruff passed; scoped pytest reported 63 passed / 2 failed. The two failures were a test sampling the grid/background intersection at pixel (0,0), not renderer output failures. The test was corrected to sample an unadorned background pixel.
+- Corrected workflow [run 50442958020](https://github.com/bio-ctrl/fure-robotics/actions/runs/50442958020) completed with **SUCCESS** on `2a46bfa58bee640a511aa4ffe66444506cea040e`.
+  - `python -m compileall -q fure experiments tests` — **PASS**.
+  - `ruff check fure experiments tests` — **PASS** (`All checks passed!`).
+  - Scoped pytest — **65 passed in 2.79s**. The manipulation-specific modules `tests/test_manipulation_showdown.py`, `tests/test_recovery_loop.py`, and `tests/test_robosuite_adapter.py` were intentionally excluded; the complete unfiltered repository suite was not run for this presentation / metadata-only scope.
+  - Landscape MP4: `fure_cyberpunk_multi_object_16x9.mp4`, 1920×1080, H.264, 20 fps, 180 frames.
+  - Portrait MP4: `fure_cyberpunk_multi_object_9x16.mp4`, 1080×1920, H.264, 20 fps, 180 frames.
+  - JSON manifest: `fure_cyberpunk_multi_object.json`; both videos and root/per-frame safety flags passed workflow verification.
+- Artifact [17291365811 — fure-cyberpunk-multi-object-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50442958020/artifacts/17291365811) contains both MP4s and the JSON manifest. GitHub reported it present and not expired; stated expiry is **2027-01-18**.
+
+**Scope isolation**
+- PR #7 / `fix/ur5e-grasp-alignment` remains open and unmerged; its head remains `bcdcbb5daba3e4483ea5ed0391962662b6c535da`.
+- `feat/lerobot-so101-adapter` remains at `61b7a09177d1ebdfc6a76f667ee7cdbc32ea6fe8`.
+- PR #15 remains open / draft / unmerged at `330464530e2bbc097dc8f7275a2a3d4b4074eb46`.
+- None of these parked workstreams was modified by this branch.
+
+**Next steps and schedule reminders**
+1. Review PR #16 with its concept-only evidence boundary intact; keep it draft until its intended use and scope are agreed. Do not present the film as a physical or simulated manipulation result.
+2. Download and inspect artifact 17291365811 before its 2027-01-18 expiry.
+3. For any future research comparison, define an independently reviewed offline evaluation protocol and provenance format first. Any real-world work must be separately designed, institutionally approved, parent/guardian-supervised, and performed by appropriately qualified lab personnel; this branch authorizes no actuation.
+4. Preserve the existing roadmap reminders: begin parent/guardian-aware research/funding outreach from 2027-01-02; finalize the 10-slide pitch deck, 1-page memo, and parent/guardian-led legal / USPTO trademark-readiness review by 2027-01-15.
+
+**Resume cue:** on “hey start again,” read this final section, confirm PR #16 and the artifact state, then pick up the review and outreach preparation without rewriting prior STATUS.md history.
