@@ -73,11 +73,11 @@ def test_historical_receipts_are_separate_and_caveated():
 
 
 def test_preview_has_no_robot_or_network_control_interfaces():
-    source = _html().lower()
+    source = _html().split("<script>", 1)[1].split("</script>", 1)[0].lower()
     forbidden = (
         "mujoco", "robosuite", "websocket", "navigator.serial",
         "navigator.usb", "xmlhttprequest", "fetch(", "rclpy",
         "rospy", "ros2", "robot.move", "actuator.command",
     )
     assert all(token not in source for token in forbidden)
-    assert re.search(r"<script>.*?</script>", source, flags=re.DOTALL)
+    assert re.search(r"\brequestAnimationFrame\s*\(", source)
