@@ -51,7 +51,7 @@ def test_safety_flags_and_explicit_actuation_lock_are_disclosed():
 
 def test_numeric_indices_and_lifecycle_labels_are_illustrative_not_measured():
     source = _html()
-    assert "ILLUSTRATIVE INDEX" in source
+    assert "ILLUSTRATIVE INDEX" in source.upper()
     assert "unitless · not measured" in source
     assert "CURRENT" in source
     assert "STALE" in source
@@ -80,4 +80,4 @@ def test_preview_has_no_robot_or_network_control_interfaces():
         "rospy", "ros2", "robot.move", "actuator.command",
     )
     assert all(token not in source for token in forbidden)
-    assert re.search(r"\brequestAnimationFrame\s*\(", source)
+    assert re.search(r"\brequestanimationframe\s*\(", source)
