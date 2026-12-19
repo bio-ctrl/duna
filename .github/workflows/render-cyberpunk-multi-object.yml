@@ -1,0 +1,126 @@
+name: Render Fure Cyberpunk Multi-Object Concept Film
+
+# CONCEPT VISUALIZATION only. No MuJoCo / robosuite execution or robot control.
+on:
+  push:
+    branches:
+      - feat/baymax-multi-object-os
+    paths:
+      - ".github/workflows/render-cyberpunk-multi-object.yml"
+      - "experiments/render_cyberpunk_multi_object_film.py"
+      - "tests/test_render_cyberpunk_multi_object_film.py"
+      - "fure/adapters/vla_safety_wrapper.py"
+      - "tests/test_vla_safety_wrapper.py"
+      - "docs/OPEN_SOURCE_ECOSYSTEM_MAP.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-multi-object-concept-film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install offline media and development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" imageio-ffmpeg pillow
+
+      - name: Compile all repository sources and run Ruff
+        run: |
+          python -m compileall -q fure experiments tests
+          ruff check fure experiments tests
+
+      - name: Run non-manipulation unit test suites
+        run: |
+          pytest -q \
+            --ignore=tests/test_manipulation_showdown.py \
+            --ignore=tests/test_recovery_loop.py \
+            --ignore=tests/test_robosuite_adapter.py
+
+      - name: Render landscape, portrait, and provenance manifest
+        run: |
+          python experiments/render_cyberpunk_multi_object_film.py \
+            --output-dir artifacts
+
+      - name: Verify outputs, research receipts, and all fail-closed flags
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import imageio.v2 as imageio
+
+          root = Path("artifacts")
+          manifest = json.loads((root / "fure_cyberpunk_multi_object.json").read_text())
+          assert manifest["artifact_kind"] == "concept_visualization"
+          assert manifest["label"] == "CONCEPT VISUALIZATION"
+          assert manifest["duration_seconds"] == 9
+          assert manifest["fps"] == 20
+          assert manifest["total_frames"] == 180
+          assert manifest["physics_simulation_executed"] is False
+          assert manifest["mujoco_executed"] is False
+          assert manifest["robosuite_executed"] is False
+          assert manifest["robot_model_loaded"] is False
+          assert manifest["robot_control_executed"] is False
+          assert manifest["simulation_only"] is True
+          assert manifest["offline_analysis_only"] is True
+          assert manifest["actuation_authorized"] is False
+          assert manifest["measured_multi_object_telemetry"] is None
+
+          frames = manifest["frame_safety"]
+          assert len(frames) == 180
+          for item in frames:
+              assert item["simulation_only"] is True
+              assert item["offline_analysis_only"] is True
+              assert item["actuation_authorized"] is False
+              assert item["measured_multi_object_telemetry"] is False
+
+          receipts = manifest["separate_historical_receipts"]
+          assert receipts["seed_401"]["baseline_slip_mm"] == 3.1345
+          assert receipts["seed_401"]["fure_slip_mm"] == 0.6707
+          assert receipts["seed_401"]["aggregate_calibration_gate_passed"] is False
+          assert receipts["pme_v0_4"]["mean_probe_episodes_per_four_sessions"] == {
+              "metis_memory": 4, "cold_start": 12
+          }
+
+          expected = {
+              "16x9": ("fure_cyberpunk_multi_object_16x9.mp4", (1080, 1920, 3)),
+              "9x16": ("fure_cyberpunk_multi_object_9x16.mp4", (1920, 1080, 3)),
+          }
+          for key, (filename, shape) in expected.items():
+              path = root / filename
+              assert path.is_file() and path.stat().st_size > 1024
+              with path.open("rb") as stream:
+                  assert b"ftyp" in stream.read(64)
+              reader = imageio.get_reader(str(path))
+              try:
+                  assert reader.count_frames() == 180
+                  assert reader.get_data(0).shape == shape
+                  assert int(reader.get_meta_data()["fps"]) == 20
+              finally:
+                  reader.close()
+          print("PASS: both 180-frame 20 fps MP4s, benchmark receipts and frame safety ledger.")
+          print("CONCEPT VISUALIZATION only; no simulator or robot control was executed.")
+          PY
+
+      - name: Upload concept film videos and JSON manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: fure-cyberpunk-multi-object-mp4
+          path: |
+            artifacts/fure_cyberpunk_multi_object_16x9.mp4
+            artifacts/fure_cyberpunk_multi_object_9x16.mp4
+            artifacts/fure_cyberpunk_multi_object.json
+          if-no-files-found: error
+          retention-days: 30
