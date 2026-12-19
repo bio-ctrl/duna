@@ -1,0 +1,103 @@
+name: Render Fast Micro-Touch Concept Film
+
+# Presentation-only motion graphics; no MuJoCo/robosuite or robot-control execution.
+on:
+  push:
+    branches:
+      - feat/fast-micro-touch-sim
+    paths:
+      - ".github/workflows/render-fast-micro-touch.yml"
+      - "experiments/render_fast_micro_touch_sim.py"
+      - "tests/test_render_fast_micro_touch_sim.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project and media dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pillow imageio-ffmpeg
+
+      - name: Compile and lint
+        run: |
+          python -m compileall -q fure experiments tests
+          ruff check fure experiments tests
+
+      - name: Run scoped non-manipulation tests
+        run: |
+          pytest -q \
+            --ignore=tests/test_manipulation_showdown.py \
+            --ignore=tests/test_recovery_loop.py \
+            --ignore=tests/test_robosuite_adapter.py
+
+      - name: Render both formats and provenance manifest
+        run: python experiments/render_fast_micro_touch_sim.py --output-dir artifacts
+
+      - name: Verify video metadata and safety manifest
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import imageio.v2 as imageio
+
+          root = Path("artifacts")
+          manifest = json.loads((root / "fure_fast_micro_touch.json").read_text())
+          assert manifest["concept_visualization"] is True
+          assert manifest["simulation_only"] is True
+          assert manifest["actuation_authorized"] is False
+          assert manifest["mujoco_executed"] is False
+          assert manifest["robosuite_executed"] is False
+          assert manifest["robot_control_executed"] is False
+          assert manifest["measured_contact_forces"] is None
+          assert manifest["measured_slip_values"] is None
+          assert len(manifest["objects"]) == 4
+          assert len(manifest["frame_safety"]) == 180
+          for frame in manifest["frame_safety"]:
+              assert frame["concept_visualization"] is True
+              assert frame["simulation_only"] is True
+              assert frame["actuation_authorized"] is False
+              assert frame["measured_contact_force_n"] is None
+              assert frame["measured_slip_mm"] is None
+          expected = {
+              "16x9": ("fure_fast_micro_touch_16x9.mp4", (1080, 1920, 3)),
+              "9x16": ("fure_fast_micro_touch_9x16.mp4", (1920, 1080, 3)),
+          }
+          for key, (filename, shape) in expected.items():
+              path = root / filename
+              assert path.is_file() and path.stat().st_size > 1024
+              reader = imageio.get_reader(str(path))
+              try:
+                  assert reader.count_frames() == 180
+                  assert reader.get_data(0).shape == shape
+                  assert int(reader.get_meta_data()["fps"]) == 30
+              finally:
+                  reader.close()
+          print("PASS: four-scene 30 fps concept film, both encodings and safety manifest.")
+          PY
+
+      - name: Upload MP4s and JSON manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: fure-fast-micro-touch-mp4
+          path: |
+            artifacts/fure_fast_micro_touch_16x9.mp4
+            artifacts/fure_fast_micro_touch_9x16.mp4
+            artifacts/fure_fast_micro_touch.json
+          if-no-files-found: error
+          retention-days: 30
