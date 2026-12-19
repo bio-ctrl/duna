@@ -6,6 +6,7 @@
   <meta name="description" content="Fure Robotics four-object interactive browser concept sandbox. Visual storyboard only; no robot connection or actuation.">
   <meta name="fure-concept-visualization" content="true">
   <meta name="fure-simulation-only" content="true">
+  <meta name="fure-offline-analysis-only" content="true">
   <meta name="fure-actuation-authorized" content="false">
   <title>FURE // Interactive Browser Concept Sandbox</title>
   <style>
@@ -72,17 +73,33 @@
     .state-pill { flex:0 0 auto; padding:6px 9px; border:1px solid rgba(245,195,106,.33); border-radius:7px; color:var(--amber); background:rgba(245,195,106,.07); font:700 9px ui-monospace,monospace; letter-spacing:.08em; }
     .state-pill.current { border-color:rgba(95,224,173,.35); color:var(--green); background:rgba(95,224,173,.07); }
     .state-pill.stale { border-color:rgba(245,195,106,.38); color:var(--amber); background:rgba(245,195,106,.08); }
-    .visual-stage { position:relative; display:grid; place-items:center; min-height:250px; overflow:hidden; border:1px solid #1c2a3b; border-radius:11px; background:radial-gradient(ellipse at 50% 42%,rgba(48,91,115,.26),transparent 42%),linear-gradient(160deg,#0a111c,#070b12 72%); }
+    .visual-stage { position:relative; display:grid; place-items:center; height:270px; min-height:270px; overflow:hidden; border:1px solid #1c2a3b; border-radius:11px; background:radial-gradient(ellipse at 58% 55%,rgba(48,91,115,.26),transparent 42%),linear-gradient(160deg,#0a111c,#070b12 72%); }
     .visual-stage::before, .visual-stage::after { content:""; position:absolute; inset:16px; border:1px solid rgba(100,152,177,.09); border-radius:8px; pointer-events:none; }
     .visual-stage::after { inset:30px; border-style:dashed; opacity:.5; }
     .stage-label { position:absolute; z-index:2; top:13px; left:15px; color:#6f879e; font:9px ui-monospace,monospace; letter-spacing:.14em; text-transform:uppercase; }
-    .crosshair { position:absolute; width:180px; height:180px; border:1px solid rgba(99,230,242,.14); border-radius:50%; transition:transform .1s linear; }
-    .crosshair::before, .crosshair::after { content:""; position:absolute; background:rgba(99,230,242,.15); }
-    .crosshair::before { top:50%; left:-14px; right:-14px; height:1px; }
-    .crosshair::after { left:50%; top:-14px; bottom:-14px; width:1px; }
-    .orbit { position:absolute; width:218px; height:218px; border:1px dashed rgba(99,230,242,.18); border-radius:50%; transition:transform .1s linear; }
-    .orbit::before { content:""; position:absolute; left:50%; top:-4px; width:7px; height:7px; border-radius:50%; background:var(--cyan); box-shadow:0 0 14px var(--cyan); }
-    .object-wrap { position:relative; z-index:1; display:grid; place-items:center; width:140px; height:140px; }
+    .arm-svg { position:absolute; z-index:1; top:4px; left:50%; width:min(100%, 420px); height:226px; transform:translateX(-50%); overflow:visible; }
+    .arm-svg .arm-link-outline { fill:none; stroke:#17212e; stroke-width:45; stroke-linecap:round; stroke-linejoin:round; }
+    .arm-svg .arm-link-shell { fill:none; stroke:#708296; stroke-width:34; stroke-linecap:round; stroke-linejoin:round; }
+    .arm-svg .arm-link-highlight { fill:none; stroke:#d9e3ec; stroke-width:5; stroke-linecap:round; opacity:.9; }
+    .arm-svg .joint-outer { fill:#111a25; stroke:#d2dce5; stroke-width:4; }
+    .arm-svg .joint-inner { fill:#526578; stroke:#94a9ba; stroke-width:2; }
+    .arm-svg .joint-core { fill:#182635; stroke:#d8e4ed; stroke-width:2; }
+    .arm-svg .wrist-housing { fill:#465b6f; stroke:#d6e0e9; stroke-width:3; }
+    .arm-svg .wrist-highlight { fill:none; stroke:#eef5fa; stroke-width:3; opacity:.8; }
+    .arm-svg .wrist-ring { fill:none; stroke:var(--arm-accent, var(--cyan)); stroke-width:3; filter:drop-shadow(0 0 7px var(--arm-accent, var(--cyan))); }
+    .arm-svg .gripper-palm { fill:#53697c; stroke:#d6e0e9; stroke-width:3; }
+    .arm-svg .finger-outline { stroke:#15202d; stroke-width:17; stroke-linecap:round; }
+    .arm-svg .finger-shell { stroke:#b9c6d1; stroke-width:10; stroke-linecap:round; }
+    .arm-svg .finger-highlight { stroke:#f3f7fa; stroke-width:2; stroke-linecap:round; opacity:.9; }
+    .arm-svg[data-lifecycle="STALE"] { --arm-accent:var(--amber); }
+    .arm-svg[data-lifecycle="CURRENT"] { --arm-accent:var(--cyan); }
+    .arm-svg.reference-arm { --arm-accent:var(--red); }
+    .object-wrap { position:absolute; z-index:2; left:61%; bottom:7px; display:grid; place-items:end center; width:140px; height:94px; transform:translateX(-50%); }
+    .object-wrap .object-shape { transform:scale(.68); transform-origin:center bottom; }
+    .object-wrap .object-shape.capsule { transform:scale(.68) rotate(38deg); }
+    .object-wrap .object-shape.microcube { transform:scale(.68) rotate(30deg) skew(-5deg,-5deg); }
+    .stage-floor { position:absolute; bottom:8px; left:12%; right:12%; height:1px; background:linear-gradient(90deg,transparent,rgba(139,232,255,.35),transparent); }
+    .stage-note { position:absolute; z-index:3; right:13px; top:13px; color:#71869b; font:8px ui-monospace,monospace; letter-spacing:.12em; text-transform:uppercase; }
     .object-shape { position:relative; display:grid; place-items:center; width:74px; height:74px; border:1px solid rgba(255,255,255,.54); background:linear-gradient(145deg,rgba(120,227,239,.72),rgba(31,104,130,.58)); box-shadow:0 0 42px rgba(99,230,242,.19), inset 0 0 22px rgba(255,255,255,.12); transition:transform .1s linear, border-radius .2s ease; }
     .object-shape.grape { width:61px; height:61px; border-radius:50%; background:radial-gradient(circle at 32% 27%,#e7b4ee,#9863ba 45%,#513b82); box-shadow:0 0 36px rgba(190,128,225,.2),inset -8px -10px 18px rgba(30,13,49,.25); }
     .object-shape.vial { width:48px; height:88px; border-radius:12px 12px 10px 10px; background:linear-gradient(90deg,rgba(139,220,246,.18),rgba(180,236,249,.6) 48%,rgba(93,166,202,.22)); }
@@ -143,6 +160,7 @@
     <div class="disclosure" role="note" aria-label="Safety and evidence disclosure">
       <strong>concept_visualization=True</strong>
       <strong>simulation_only=True</strong>
+      <strong>offline_analysis_only=True</strong>
       <strong>actuation_authorized=False</strong>
       <span>All on-page indices and state changes are illustrative concept states, not sensor telemetry or measured performance.</span>
     </div>
@@ -154,9 +172,9 @@
         <button class="chip" type="button" data-embodiment="SO-101" aria-pressed="false">SO-101</button>
         <button class="chip" type="button" data-embodiment="UR5e" aria-pressed="false">UR5e</button>
       </div>
-      <button id="run-sequence" class="run-button" type="button" aria-describedby="run-disclaimer">▶ Run / Trigger Perturbation</button>
+      <button id="run-sequence" class="run-button" type="button" aria-describedby="run-disclaimer">▶ Run Concept State Cycle</button>
     </section>
-    <p id="run-disclaimer" class="bottom-note" style="margin:0 0 13px;text-align:left">Button runs a timed visual storyboard only; it sends no commands and causes no physical or simulated contact event.</p>
+    <p id="run-disclaimer" class="bottom-note" style="margin:0 0 13px;text-align:left">Button advances display-only CURRENT / STALE / CURRENT labels and wrist-ring highlights. The arm, open claw, and objects remain fixed and do not interact.</p>
 
     <nav class="object-nav" aria-label="Choose a concept object">
       <button class="object-button" type="button" data-object="grape" aria-pressed="true"><span class="number">01 / OBJECT</span>Fragile Grape</button>
@@ -168,17 +186,41 @@
     <section class="stage-grid" aria-label="Illustrative concept comparison">
       <article class="panel">
         <div class="panel-head">
-          <div><div class="panel-kicker">Storyboard A / Reference absent</div><div class="panel-title">Baseline concept panel</div></div>
+          <div><div class="panel-kicker">WITHOUT FURE / REFERENCE DISPLAY</div><div class="panel-title">Static arm reference illustration</div></div>
           <span id="left-state" class="state-pill">NO MEMORY · CONCEPT</span>
         </div>
         <div class="visual-stage">
-          <span class="stage-label">VISUAL STATE / A</span>
-          <div class="crosshair" aria-hidden="true"></div><div class="orbit" aria-hidden="true"></div>
+          <span class="stage-label">STATIC ROBOTIC REFERENCE / NO CONTACT</span>
+          <span class="stage-note">2-LINK ARM · OPEN PARALLEL CLAW</span>
+          <svg id="left-arm-svg" class="arm-svg reference-arm" data-lifecycle="REFERENCE" viewBox="0 0 420 226" role="img" aria-label="Fixed two-link robot arm with shoulder and elbow joints, wrist housing, and a stationary open parallel two-finger claw. It does not move or contact the object.">
+            <path class="arm-link-outline" d="M 86 31 L 198 94" />
+            <path class="arm-link-shell" d="M 86 31 L 198 94" />
+            <path class="arm-link-highlight" d="M 93 28 L 193 84" />
+            <path class="arm-link-outline" d="M 198 94 L 257 148" />
+            <path class="arm-link-shell" d="M 198 94 L 257 148" />
+            <path class="arm-link-highlight" d="M 204 89 L 253 137" />
+            <circle class="joint-outer" cx="86" cy="31" r="22" />
+            <circle class="joint-inner" cx="86" cy="31" r="14" />
+            <circle class="joint-core" cx="86" cy="31" r="6" />
+            <circle class="joint-outer" cx="198" cy="94" r="24" />
+            <circle class="joint-inner" cx="198" cy="94" r="15" />
+            <circle class="joint-core" cx="198" cy="94" r="6" />
+            <rect class="wrist-housing" x="229" y="132" width="58" height="32" rx="9" transform="rotate(28 258 148)" />
+            <path class="wrist-highlight" d="M 239 139 L 276 158" />
+            <circle class="wrist-ring" cx="258" cy="157" r="19" />
+            <circle class="joint-inner" cx="258" cy="157" r="11" />
+            <rect class="gripper-palm" x="240" y="169" width="36" height="18" rx="5" />
+            <path class="finger-outline" d="M 246 185 L 246 197 M 270 185 L 270 197" />
+            <path class="finger-shell" d="M 246 185 L 246 197 M 270 185 L 270 197" />
+            <path class="finger-highlight" d="M 243 186 L 243 195 M 267 186 L 267 195" />
+            <circle class="joint-inner" cx="246" cy="198" r="5" />
+            <circle class="joint-inner" cx="270" cy="198" r="5" />
+          </svg>
           <div class="object-wrap"><div id="left-object" class="object-shape grape" aria-hidden="true"></div></div>
-          <span id="left-caption" class="object-caption">01 · FRAGILE GRAPE</span>
+          <div class="stage-floor" aria-hidden="true"></div>
         </div>
         <div class="object-name" id="left-object-name">01 · Fragile Grape</div>
-        <p class="object-description" id="left-description">A fragile-object proxy shown as a static visual token; no contact model is running.</p>
+        <p class="object-description" id="left-description">Object shown below a fixed open claw with a visible air gap; no contact is depicted.</p>
         <div class="metrics" aria-label="Illustrative display indices">
           <div class="metric"><div class="metric-label">Illustrative index A</div><div class="metric-value" id="left-index-a">0.45</div><div class="metric-note">unitless · not measured</div></div>
           <div class="metric"><div class="metric-label">Storyboard phase</div><div class="metric-value" id="left-phase">01 / 03</div><div class="metric-note">visual sequence</div></div>
@@ -188,17 +230,41 @@
 
       <article class="panel">
         <div class="panel-head">
-          <div><div class="panel-kicker">Storyboard B / Versioned record</div><div class="panel-title">Physical-memory concept panel</div></div>
+          <div><div class="panel-kicker">WITH FURE / CONCEPT DISPLAY</div><div class="panel-title">Physical-memory status illustration</div></div>
           <span id="right-state" class="state-pill current">CURRENT · CONCEPT</span>
         </div>
         <div class="visual-stage">
-          <span class="stage-label">VISUAL STATE / B</span>
-          <div id="right-crosshair" class="crosshair" aria-hidden="true"></div><div id="right-orbit" class="orbit" aria-hidden="true"></div>
+          <span class="stage-label">STATIC ROBOTIC REFERENCE / NO CONTACT</span>
+          <span class="stage-note">2-LINK ARM · OPEN PARALLEL CLAW</span>
+          <svg id="right-arm-svg" class="arm-svg " data-lifecycle="CURRENT" viewBox="0 0 420 226" role="img" aria-label="Fixed two-link robot arm with shoulder and elbow joints, wrist housing, and a stationary open parallel two-finger claw. It does not move or contact the object.">
+            <path class="arm-link-outline" d="M 86 31 L 198 94" />
+            <path class="arm-link-shell" d="M 86 31 L 198 94" />
+            <path class="arm-link-highlight" d="M 93 28 L 193 84" />
+            <path class="arm-link-outline" d="M 198 94 L 257 148" />
+            <path class="arm-link-shell" d="M 198 94 L 257 148" />
+            <path class="arm-link-highlight" d="M 204 89 L 253 137" />
+            <circle class="joint-outer" cx="86" cy="31" r="22" />
+            <circle class="joint-inner" cx="86" cy="31" r="14" />
+            <circle class="joint-core" cx="86" cy="31" r="6" />
+            <circle class="joint-outer" cx="198" cy="94" r="24" />
+            <circle class="joint-inner" cx="198" cy="94" r="15" />
+            <circle class="joint-core" cx="198" cy="94" r="6" />
+            <rect class="wrist-housing" x="229" y="132" width="58" height="32" rx="9" transform="rotate(28 258 148)" />
+            <path class="wrist-highlight" d="M 239 139 L 276 158" />
+            <circle class="wrist-ring" cx="258" cy="157" r="19" />
+            <circle class="joint-inner" cx="258" cy="157" r="11" />
+            <rect class="gripper-palm" x="240" y="169" width="36" height="18" rx="5" />
+            <path class="finger-outline" d="M 246 185 L 246 197 M 270 185 L 270 197" />
+            <path class="finger-shell" d="M 246 185 L 246 197 M 270 185 L 270 197" />
+            <path class="finger-highlight" d="M 243 186 L 243 195 M 267 186 L 267 195" />
+            <circle class="joint-inner" cx="246" cy="198" r="5" />
+            <circle class="joint-inner" cx="270" cy="198" r="5" />
+          </svg>
           <div class="object-wrap"><div id="right-object" class="object-shape grape" aria-hidden="true"></div></div>
-          <span id="right-caption" class="object-caption">01 · FRAGILE GRAPE</span>
+          <div class="stage-floor" aria-hidden="true"></div>
         </div>
         <div class="object-name" id="right-object-name">01 · Fragile Grape</div>
-        <p class="object-description" id="right-description">A versioned-memory state is illustrated as a labelled storyboard, not a computed decision.</p>
+        <p class="object-description" id="right-description">The wrist-ring highlight follows only the illustrative lifecycle label; the arm and open claw remain fixed.</p>
         <div class="metrics" aria-label="Illustrative display indices">
           <div class="metric"><div class="metric-label">Illustrative index B</div><div class="metric-value" id="right-index-b">0.72</div><div class="metric-note">unitless · not measured</div></div>
           <div class="metric"><div class="metric-label">Lifecycle label</div><div class="metric-value" id="right-lifecycle">CURRENT</div><div class="metric-note">concept state only</div></div>
@@ -245,6 +311,7 @@
     const SAFETY_FLAGS = Object.freeze({
       concept_visualization: true,
       simulation_only: true,
+      offline_analysis_only: true,
       actuation_authorized: ACTUATION_AUTHORIZED
     });
 
@@ -284,6 +351,8 @@
 
     const byId = (id) => document.getElementById(id);
     const statePill = byId("right-state");
+    const rightArm = byId("right-arm-svg");
+    const leftArm = byId("left-arm-svg");
     const progressSegments = [byId("segment-one"), byId("segment-two"), byId("segment-three")];
 
     function setObject(key) {
@@ -320,7 +389,7 @@
     }
 
     function renderSequenceState() {
-      const progress = running ? Math.min(1, elapsedSeconds / SEQUENCE_DURATION_SECONDS) : 0;
+      const progress = Math.min(1, elapsedSeconds / SEQUENCE_DURATION_SECONDS);
       const phase = phaseForProgress(progress);
       const names = ["CURRENT", "STALE", "CURRENT"];
       const currentName = names[phase];
@@ -331,9 +400,8 @@
       progressSegments.forEach((segment, index) => {
         segment.classList.toggle("active", index === phase);
       });
-      const rotation = progress * 210;
-      byId("right-orbit").style.transform = "rotate(" + rotation + "deg)";
-      byId("right-crosshair").style.transform = "rotate(" + (-rotation * 0.55) + "deg)";
+      rightArm.setAttribute("data-lifecycle", currentName);
+      leftArm.setAttribute("data-lifecycle", "REFERENCE");
       byId("elapsed-label").textContent = (running ? "RUNNING" : "PAUSED") + " · " + elapsedSeconds.toFixed(1) + " s";
     }
 
@@ -368,6 +436,7 @@
     if (
       SAFETY_FLAGS.concept_visualization !== true ||
       SAFETY_FLAGS.simulation_only !== true ||
+      SAFETY_FLAGS.offline_analysis_only !== true ||
       SAFETY_FLAGS.actuation_authorized !== false ||
       ACTUATION_AUTHORIZED !== false
     ) {
