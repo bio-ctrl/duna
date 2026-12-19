@@ -866,3 +866,12 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - **Workflow isolation:** `.github/workflows/render-gentle-touch-showdown.yml` runs compile, Ruff, scoped pytest, rendering, verification, and artifact upload on pushes to this feature branch or manual dispatch. `.github/workflows/tests.yml` excludes the three named robot-manipulation test modules and skips the separate robosuite manipulation smoke job only for pull requests from this feature branch; the pre-existing PR #14 exclusion remains in place.
 - **Scope isolation:** PR #7 / `fix/ur5e-grasp-alignment` and `feat/lerobot-so101-adapter` remain parked and untouched. No live hardware, robot manipulation, physical validation, or actuation was performed or authorized.
 - **Review handoff:** CI and artifact verification completed. Pull request creation is the next repository handoff step; record its PR number/link in a subsequent append-only note after it is opened.
+
+
+### 2026-12-18 — PR #15 DRAFT HANDOFF
+
+- Opened [draft PR #15 — Gentle Touch offline concept film (not a physics simulation)](https://github.com/bio-ctrl/fure-robotics/pull/15) from `feat/gentle-touch-showdown-video` into `main`.
+- PR head at creation: `955bda01a9ab5b91bba29af715b5ec4a2099974b`. GitHub reported mergeable state `clean`; PR remains **draft, open, and unmerged**. It is intentionally labeled as a concept-film alternative because no MuJoCo/robosuite manipulation simulation was built or executed.
+- Dedicated media workflow [50440001508](https://github.com/bio-ctrl/fure-robotics/actions/runs/50440001508) is the successful render/verification receipt; artifact [17289808216](https://github.com/bio-ctrl/fure-robotics/actions/runs/50440001508/artifacts/17289808216) contains both MP4s and the JSON manifest.
+- **Parked branch verification:** PR #7 remains open/unmerged at head `bcdcbb5daba3e4483ea5ed0391962662b6c535da`; `feat/lerobot-so101-adapter` remains at `61b7a09177d1ebdfc6a76f667ee7cdbc32ea6fe8`. Neither was modified.
+- No merge into `main` was performed. The append-only ledger and all deliverables remain on the feature branch pending review.
