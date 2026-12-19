@@ -968,3 +968,47 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 1. Review both aspect ratios and the JSON manifest from artifact 17291627430 before its 2027-01-18 expiry.
 2. Keep PR #17 draft until the presentation, evidence labels, and scope are reviewed.
 3. Any future simulator or physical-robot research must be scoped separately and receive appropriate adult, institutional, and qualified-lab oversight; this concept branch authorizes no actuation.
+
+
+### 2026-12-18 — INTERACTIVE BROWSER CONCEPT SANDBOX
+
+**Branch / PR**
+- Created clean branch `feat/interactive-web-sandbox` from `main` at base commit `26b6ddd6fdc88e6ff53dac931f29820df446107e`.
+- Opened [draft PR #18 — Add four-object interactive browser concept sandbox](https://github.com/bio-ctrl/fure-robotics/pull/18), targeting `main`. PR remains open, draft, and unmerged.
+- Implementation head validated before this append: `892022c0c9ce83a03b046a305db0ce3b61a46a50`.
+- `main` was not modified by this work.
+
+**Files added / changed**
+1. `docs/index.html` — standalone responsive browser preview with four selectable object illustrations, Panda / SO-101 / UR5e display-label selector, two concept panels, six-second storyboard timeline, and separate historical evidence footer.
+2. `tests/test_interactive_web_sandbox.py` — seven focused checks for object labels, embodiment selector, run button, timestamp-based `dt`, safety flags, illustrative-only index/state labels, historical evidence caveats, and absence of robot/network control interfaces.
+3. `README.md` — prominent `Interactive Browser Concept Sandbox` link to `docs/index.html`.
+4. `.github/workflows/tests.yml` — presentation-only branch scoping. On this branch, compileall and Ruff remain required; pytest excludes the unrelated manipulation-focused modules `test_manipulation_showdown.py`, `test_recovery_loop.py`, and `test_robosuite_adapter.py`. The robosuite manipulation job and repeated-session MuJoCo benchmark steps are skipped for this browser-only PR. Existing behavior for other branches is retained.
+
+**Interactive preview behavior**
+- Objects: `01 · Fragile Grape`, `02 · Mini Glass Vial`, `03 · Hollow Capsule`, and `04 · Weighted 18× Micro-Cube`.
+- Embodiment pills select a presentation label only; they do not load vendor adapters or establish robot connections.
+- `▶ Run / Trigger Perturbation` starts only a browser-side visual storyboard. It does not create a simulated contact event, move a robot model, or send a command.
+- Animation uses `requestAnimationFrame(timestamp)` and elapsed wall-clock `dt`, rather than per-frame increments, so the six-second timeline is frame-rate independent across 60 / 120 / 240 Hz displays.
+- The on-page indices are unitless illustrative display values, not sensor readings. `CURRENT → STALE → CURRENT` is a scripted concept sequence, not a verified evidence-lifecycle decision.
+- Explicit declarations are present in markup and JavaScript: `concept_visualization=True`, `simulation_only=True`, `actuation_authorized=False`, and `ACTUATION_AUTHORIZED = FALSE`.
+- No MuJoCo / robosuite, robot model, ROS, SDK, driver, sensor stream, network API, actuator, or hardware connection is loaded by this page.
+
+**Separate historical evidence receipts**
+- **Seed 401:** the footer retains 0.6707 mm Fure-labelled vs 3.1345 mm baseline recorded slip from one illustrative MuJoCo calibration trial. The aggregate calibration gate did **not** pass. These results are not produced by this browser preview and do not validate its four visual scenes.
+- **PME v0.4:** the footer retains 4 vs 12 mean probe episodes per four-session sequence from the historical METIS benchmark record. This is separate historical software/simulation evidence, not a physical contact-safety result or live sandbox telemetry.
+
+**Verification receipts on implementation head `892022c`**
+- Default CI run [50447944273](https://github.com/bio-ctrl/fure-robotics/actions/runs/50447944273) completed **SUCCESS**.
+  - `python -m compileall -q fure experiments tests` — **PASS**.
+  - `ruff check fure experiments tests` — **PASS** (`All checks passed!`).
+  - Scoped pytest — **80 passed in 2.72s**. The three manipulation-focused modules listed above were excluded from this presentation-only scope.
+  - Offline cross-arm fixture generation and investor-evidence bundle completed; bundle reported `offline_fixture_checks=4/4 PASS`, `offline_analysis_only=True`, and `actuation_authorized=False`.
+  - Artifact [17293606015 — fure-cross-arm-offline-evidence](https://github.com/bio-ctrl/fure-robotics/actions/runs/50447944273/artifacts/17293606015) was uploaded and reported not expired at verification.
+  - The `robosuite-smoke`, repeated-session MuJoCo benchmark, high-noise sensitivity benchmark, and benchmark artifact steps were **SKIPPED** for this presentation-only PR.
+- **Test correction disclosure:** initial workflow attempt [50447870820](https://github.com/bio-ctrl/fure-robotics/actions/runs/50447870820) on earlier head `63d2312` reported 78 passed / 2 assertion failures. Both were case-normalization issues in the newly added static tests (CSS-rendered uppercase label assertion, and a camel-case API assertion after lowercasing the script). The tests were corrected in `892022c`; the corrected head passed the full scoped suite above.
+- A separate pre-existing MP4 concept-render workflow was also triggered by the repository-wide PR trigger. Its render run was still in progress at the time of this ledger append; it is not required for this interactive-preview deliverable.
+
+**Scope isolation / next steps**
+- This branch is independent of the merged four-object MP4 concept film and does not modify its source renderer.
+- PR #18 remains draft / open / unmerged. Do not merge automatically.
+- Review the preview in a browser and keep the visual-only / illustrative-evidence boundary intact. Any future robot integration or physical testing is a separate project requiring appropriate adult, institutional, and qualified-lab oversight; this page authorizes no actuation.
