@@ -25,7 +25,7 @@ def test_embodiment_selector_and_storyboard_button_are_present():
     assert 'data-embodiment="Panda"' in source
     assert 'data-embodiment="SO-101"' in source
     assert 'data-embodiment="UR5e"' in source
-    assert "▶ Run / Trigger Perturbation" in source
+    assert "▶ Run Concept State Cycle" in source
     assert "display label only" in source
 
 
@@ -42,6 +42,9 @@ def test_safety_flags_and_explicit_actuation_lock_are_disclosed():
     source = _html()
     assert "concept_visualization: true" in source
     assert "simulation_only: true" in source
+    assert "offline_analysis_only: true" in source
+    assert "offline_analysis_only=True" in source
+    assert 'name="fure-offline-analysis-only" content="true"' in source
     assert "actuation_authorized: ACTUATION_AUTHORIZED" in source
     assert "const ACTUATION_AUTHORIZED = false;" in source
     assert "ACTUATION_AUTHORIZED = FALSE" in source
@@ -81,3 +84,29 @@ def test_preview_has_no_robot_or_network_control_interfaces():
     )
     assert all(token not in source for token in forbidden)
     assert re.search(r"\brequestanimationframe\s*\(", source)
+
+
+
+def test_both_panels_use_static_articulated_arm_and_parallel_open_claw():
+    source = _html()
+    assert 'id="left-arm-svg"' in source
+    assert 'id="right-arm-svg"' in source
+    assert source.count('class="arm-link-outline"') == 4
+    assert source.count('class="finger-shell"') == 2
+    assert source.count('class="wrist-housing"') == 2
+    assert source.count('class="wrist-ring"') == 2
+    assert "STATIC ROBOTIC REFERENCE / NO CONTACT" in source
+    assert "fixed open claw" in source
+    assert "the arm and open claw remain fixed" in source
+    assert "crosshair" not in source.lower()
+    assert "class=\"orbit\"" not in source
+
+
+def test_arm_geometry_is_static_while_only_lifecycle_highlight_changes():
+    source = _html()
+    script = source.split("<script>", 1)[1].split("</script>", 1)[0]
+    assert 'rightArm.setAttribute("data-lifecycle", currentName)' in script
+    assert 'leftArm.setAttribute("data-lifecycle", "REFERENCE")' in script
+    assert "style.transform" not in script
+    assert "requestAnimationFrame(animate)" in script
+    assert "elapsedSeconds + dt" in script

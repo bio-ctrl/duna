@@ -29,6 +29,7 @@ GREEN = "#8EF5C4"
 AMBER = "#FFC56B"
 SIMULATION_ONLY = True
 CONCEPT_VISUALIZATION = True
+OFFLINE_ANALYSIS_ONLY = True
 ACTUATION_AUTHORIZED = False
 
 OBJECTS: tuple[dict[str, Any], ...] = (
@@ -136,23 +137,89 @@ def _object_art(draw: ImageDraw.ImageDraw, shape: str, cx: int, cy: int, radius:
         draw.line((cx-s//2, cy-s//2, cx-s//2, cy+s//2), fill=(232, 250, 255), width=4)
 
 
-def _decorative_finger_rims(draw: ImageDraw.ImageDraw, cx: int, cy: int, scale: int, phase: float, tint: str) -> None:
-    """Abstract chrome visual motif; not a robot model or executable mechanism."""
-    shift = int(np.sin(phase * np.pi * 2) * scale * 0.10)
-    width = max(12, scale // 10)
-    for side in (-1, 1):
-        x = cx + side * (scale + shift)
-        draw.rounded_rectangle((x-width, cy-scale, x+width, cy+scale),
-                               radius=width, fill=(118, 145, 160), outline=_rgb(tint), width=3)
-        draw.line((x-width//3, cy-scale+18, x-width//3, cy+scale-18),
-                  fill=(238, 250, 255), width=3)
-    draw.arc((cx-scale*2, cy-scale*2, cx+scale*2, cy+scale*2),
-             205, 335, fill=_rgb(tint), width=3)
+def _articulated_arm_art(
+    draw: ImageDraw.ImageDraw,
+    center_x: int,
+    top_y: int,
+    scale: int,
+    accent: str,
+) -> None:
+    """Draw a static two-link arm, wrist housing, and open parallel claw.
+
+    This is fixed-position editorial artwork only: it contains no joint
+    coordinates over time, gripper command, contact event, or object motion.
+    The claw remains visibly separated from the target object.
+    """
+    shoulder = (center_x - int(scale * 1.45), top_y + int(scale * 0.25))
+    elbow = (center_x - int(scale * 0.25), top_y + int(scale * 1.0))
+    wrist = (center_x + int(scale * 0.48), top_y + int(scale * 1.8))
+
+    for start, end in ((shoulder, elbow), (elbow, wrist)):
+        draw.line((start, end), fill=(20, 29, 41), width=max(30, int(scale * 0.48)))
+        draw.line((start, end), fill=(91, 111, 131), width=max(22, int(scale * 0.35)))
+        draw.line((start, end), fill=(190, 204, 216), width=max(3, int(scale * 0.055)))
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+        highlight_start = (start[0] + int(dx * 0.12), start[1] + int(dy * 0.12))
+        highlight_end = (start[0] + int(dx * 0.78), start[1] + int(dy * 0.78))
+        draw.line((highlight_start, highlight_end), fill=(232, 241, 247), width=2)
+
+    joint_radius = max(15, int(scale * 0.28))
+    for point in (shoulder, elbow):
+        x, y = point
+        draw.ellipse((x-joint_radius, y-joint_radius, x+joint_radius, y+joint_radius),
+                     fill=(13, 20, 30), outline=(220, 232, 240), width=4)
+        inner = int(joint_radius * 0.62)
+        draw.ellipse((x-inner, y-inner, x+inner, y+inner),
+                     fill=(74, 95, 115), outline=(148, 171, 188), width=3)
+        core = max(4, inner // 3)
+        draw.ellipse((x-core, y-core, x+core, y+core),
+                     fill=(20, 35, 48), outline=(230, 239, 245), width=2)
+
+    wx, wy = wrist
+    housing = (
+        wx - int(scale * 0.38),
+        wy - int(scale * 0.25),
+        wx + int(scale * 0.38),
+        wy + int(scale * 0.25),
+    )
+    draw.rounded_rectangle(housing, radius=max(8, scale // 8),
+                           fill=(66, 87, 107), outline=(224, 234, 242), width=3)
+    draw.line((housing[0]+8, housing[1]+7, housing[2]-8, housing[1]+7),
+              fill=(240, 246, 250), width=3)
+    ring_radius = max(13, int(scale * 0.24))
+    ax = _rgb(accent)
+    draw.ellipse((wx-ring_radius, wy-ring_radius, wx+ring_radius, wy+ring_radius),
+                 outline=ax, width=4)
+    draw.ellipse((wx-ring_radius+7, wy-ring_radius+7, wx+ring_radius-7, wy+ring_radius-7),
+                 outline=(185, 202, 214), width=2)
+
+    palm_top = wy + int(scale * 0.20)
+    palm_bottom = wy + int(scale * 0.48)
+    palm_half = int(scale * 0.31)
+    draw.rounded_rectangle((wx-palm_half, palm_top, wx+palm_half, palm_bottom),
+                           radius=7, fill=(80, 101, 120), outline=(225, 235, 243), width=3)
+
+    finger_offset = max(12, int(scale * 0.18))
+    finger_start = palm_bottom - 2
+    finger_end = wy + int(scale * 1.04)
+    finger_width = max(8, int(scale * 0.12))
+    for fx in (wx-finger_offset, wx+finger_offset):
+        draw.rounded_rectangle((fx-finger_width//2, finger_start,
+                                fx+finger_width//2, finger_end),
+                               radius=finger_width//2, fill=(179, 193, 205),
+                               outline=(238, 244, 248), width=2)
+        draw.line((fx-finger_width//4, finger_start+5,
+                   fx-finger_width//4, finger_end-5),
+                  fill=(248, 251, 253), width=2)
+        draw.rounded_rectangle((fx-finger_width//2-1, finger_end-5,
+                                fx+finger_width//2+1, finger_end+4),
+                               radius=3, fill=(87, 108, 127), outline=(219, 229, 237), width=2)
 
 
 def _scene_status(scene: int, progress: float, with_memory: bool) -> tuple[str, str]:
     if not with_memory:
-        return ("FIXED POLICY / EDITORIAL CONCEPT", RED)
+        return ("WITHOUT FURE / STATIC REFERENCE ARM", RED)
     if scene == 0:
         return ("MEMORY LABEL: CURRENT / CONCEPT", GREEN)
     if scene == 1:
@@ -205,12 +272,19 @@ def compose_frame(width: int, height: int, frame_index: int) -> np.ndarray:
         _text(draw, (x+22, y+20), label, 15 if not portrait else 13, color, True)
         draw.line((x+22, y+57, x+w-22, y+57), fill=(36, 49, 64), width=2)
         cx = x + w//2
-        cy = y + int(panel_h*.49)
         radius = min(w//9, panel_h//5)
-        phase = (progress if memory else (1.0-progress))
-        _decorative_finger_rims(draw, cx, cy, radius, phase, color)
-        _object_art(draw, obj["shape"], cx, cy, int(radius*.58), scene)
-        # Fast editorial sweep indicator; purely graphic, not a trajectory or control signal.
+        arm_scale = max(58, min(w//10, panel_h//6))
+        art_top = y + 82
+        arm_accent = (
+            RED if not memory else
+            AMBER if scene == 1 and progress < .65 else
+            GREEN if memory else CYAN
+        )
+        _articulated_arm_art(draw, cx, art_top, arm_scale, arm_accent)
+        object_cx = cx + int(arm_scale * .48)
+        object_cy = y + panel_h - int(panel_h * .20)
+        _object_art(draw, obj["shape"], object_cx, object_cy, int(radius*.58), scene)
+        # Lifecycle/progress bars are editorial UI only; arm and claw artwork stay fixed.
         sweep_x = x + 22 + int((w-44) * progress)
         draw.line((sweep_x, y+panel_h-78, min(x+w-22, sweep_x+int(w*.12)), y+panel_h-78),
                   fill=_rgb(color), width=4)
@@ -246,7 +320,22 @@ def build_manifest() -> dict[str, Any]:
         "object_id": OBJECTS[i // SCENE_FRAMES]["id"],
         "concept_visualization": True,
         "simulation_only": True,
+        "offline_analysis_only": True,
         "actuation_authorized": False,
+        "static_articulated_arm_visual": True,
+        "arm_visual_contract": {
+            "links": 2,
+            "joints": ["shoulder", "elbow", "wrist"],
+            "wrist_housing": True,
+            "gripper": "open_parallel_two_finger",
+            "pose": "static_reference",
+            "arm_motion": False,
+            "gripper_motion": False,
+            "object_contact": False,
+        },
+        "robot_arm_motion_executed": False,
+        "gripper_motion_executed": False,
+        "object_interaction_executed": False,
         "measured_contact_force_n": None,
         "measured_slip_mm": None,
         "robot_control_executed": False,
@@ -255,7 +344,22 @@ def build_manifest() -> dict[str, Any]:
         "artifact_kind": "concept_visualization",
         "concept_visualization": CONCEPT_VISUALIZATION,
         "simulation_only": SIMULATION_ONLY,
+        "offline_analysis_only": OFFLINE_ANALYSIS_ONLY,
         "actuation_authorized": ACTUATION_AUTHORIZED,
+        "static_articulated_arm_visual": True,
+        "arm_visual_contract": {
+            "links": 2,
+            "joints": ["shoulder", "elbow", "wrist"],
+            "wrist_housing": True,
+            "gripper": "open_parallel_two_finger",
+            "pose": "static_reference",
+            "arm_motion": False,
+            "gripper_motion": False,
+            "object_contact": False,
+        },
+        "robot_arm_motion_executed": False,
+        "gripper_motion_executed": False,
+        "object_interaction_executed": False,
         "fps": FPS,
         "duration_seconds": TOTAL_FRAMES / FPS,
         "total_frames": TOTAL_FRAMES,
@@ -281,7 +385,9 @@ def build_manifest() -> dict[str, Any]:
         },
         "frame_safety": frames,
         "evidence_boundary": [
-            "The four sequences are 2-D editorial concept graphics, not physical manipulation or MuJoCo/robosuite simulations.",
+            "The four sequences are 2-D editorial concept graphics with a fixed two-link arm, wrist housing, and open parallel claw; they are not physical manipulation or MuJoCo/robosuite simulations.",
+            "The articulated arm and open claw remain in one static reference pose. The visual has no approach, close, lift, perturbation, drop, adaptive-grasp, or set-down motion.",
+            "Only editorial status labels and highlight colors vary across frames; these do not represent sensor input or a robot control response.",
             "All dimensions, masses, friction and force annotations are illustrative concept values.",
             "The CURRENT/STALE labels are a storyboard, not measured memory-engine transitions.",
             "Seed 401 and PME v0.4 are separate historical receipts and do not validate these four scenes.",

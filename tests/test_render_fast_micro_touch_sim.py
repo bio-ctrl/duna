@@ -16,6 +16,7 @@ from experiments.render_fast_micro_touch_sim import (  # noqa: E402
     OBJECTS,
     SCENE_FRAMES,
     TOTAL_FRAMES,
+    OFFLINE_ANALYSIS_ONLY,
     build_manifest,
     compose_frame,
 )
@@ -44,6 +45,8 @@ def test_manifest_and_every_frame_are_fail_closed() -> None:
     manifest = build_manifest()
     assert manifest["concept_visualization"] is True
     assert manifest["simulation_only"] is True
+    assert OFFLINE_ANALYSIS_ONLY is True
+    assert manifest["offline_analysis_only"] is True
     assert manifest["actuation_authorized"] is False
     assert manifest["physics_simulation_executed"] is False
     assert manifest["mujoco_executed"] is False
@@ -55,7 +58,12 @@ def test_manifest_and_every_frame_are_fail_closed() -> None:
     for frame in manifest["frame_safety"]:
         assert frame["concept_visualization"] is True
         assert frame["simulation_only"] is True
+        assert frame["offline_analysis_only"] is True
         assert frame["actuation_authorized"] is False
+        assert frame["static_articulated_arm_visual"] is True
+        assert frame["robot_arm_motion_executed"] is False
+        assert frame["gripper_motion_executed"] is False
+        assert frame["object_interaction_executed"] is False
         assert frame["measured_contact_force_n"] is None
         assert frame["measured_slip_mm"] is None
         assert frame["robot_control_executed"] is False
@@ -102,3 +110,25 @@ def test_invalid_frame_indices_and_dimensions_are_rejected() -> None:
         compose_frame(800, 800, 0)
     with pytest.raises(ValueError):
         compose_frame(1920, 1080, TOTAL_FRAMES)
+
+
+
+def test_manifest_describes_static_two_link_arm_and_open_parallel_claw():
+    contract = build_manifest()["arm_visual_contract"]
+    assert contract["links"] == 2
+    assert contract["joints"] == ["shoulder", "elbow", "wrist"]
+    assert contract["wrist_housing"] is True
+    assert contract["gripper"] == "open_parallel_two_finger"
+    assert contract["pose"] == "static_reference"
+    assert contract["arm_motion"] is False
+    assert contract["gripper_motion"] is False
+    assert contract["object_contact"] is False
+
+
+def test_renderer_uses_static_arm_art_and_no_animated_finger_helper():
+    source = (ROOT / "experiments" / "render_fast_micro_touch_sim.py").read_text(encoding="utf-8")
+    assert "def _articulated_arm_art(" in source
+    assert "_articulated_arm_art(draw, cx, art_top, arm_scale, arm_accent)" in source
+    assert "_decorative_finger_rims" not in source
+    assert "np.sin(phase" not in source
+    assert "arm and claw artwork stay fixed" in source
