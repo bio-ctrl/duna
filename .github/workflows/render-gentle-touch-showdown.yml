@@ -1,0 +1,108 @@
+name: Render Gentle Touch Concept Film
+
+# Offline 2-D visual compositor only. No MuJoCo/robosuite model, robot,
+# manipulation policy, force control, probing routine, or hardware interface.
+on:
+  push:
+    branches:
+      - feat/gentle-touch-showdown-video
+    paths:
+      - ".github/workflows/render-gentle-touch-showdown.yml"
+      - "experiments/render_gentle_touch_showdown.py"
+      - "tests/test_render_gentle_touch_showdown.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-gentle-touch-concept-film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install offline media and development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" imageio-ffmpeg pillow
+
+      - name: Compile, lint, and run the non-manipulation test suite
+        run: |
+          python -m compileall -q fure experiments tests
+          ruff check fure experiments tests
+          pytest -q \
+            --ignore=tests/test_manipulation_showdown.py \
+            --ignore=tests/test_recovery_loop.py \
+            --ignore=tests/test_robosuite_adapter.py
+
+      - name: Render landscape and portrait concept films
+        run: |
+          python experiments/render_gentle_touch_showdown.py \
+            --output-dir artifacts \
+            --frames-per-scenario 60
+
+      - name: Verify video dimensions, frame count, manifest, and per-frame flags
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import imageio.v2 as imageio
+
+          root = Path("artifacts")
+          manifest = json.loads((root / "fure_gentle_touch_showdown.json").read_text())
+          assert manifest["artifact_kind"] == "offline_illustrative_concept_film"
+          assert manifest["physics_simulation_executed"] is False
+          assert manifest["mujoco_executed"] is False
+          assert manifest["robosuite_executed"] is False
+          assert manifest["robot_model_loaded"] is False
+          assert manifest["robot_control_executed"] is False
+          assert manifest["simulation_only"] is True
+          assert manifest["offline_analysis_only"] is True
+          assert manifest["actuation_authorized"] is False
+          assert manifest["telemetry"]["measured"] is False
+          assert manifest["telemetry"]["values"] is None
+          assert len(manifest["frame_safety"]) == 120
+          for record in manifest["frame_safety"]:
+              assert record["simulation_only"] is True
+              assert record["offline_analysis_only"] is True
+              assert record["actuation_authorized"] is False
+
+          expected = {
+              "16x9": ("fure_gentle_touch_showdown_16x9.mp4", (1080, 1920, 3)),
+              "9x16": ("fure_gentle_touch_showdown_9x16.mp4", (1920, 1080, 3)),
+          }
+          for key, (filename, shape) in expected.items():
+              path = root / filename
+              assert path.is_file() and path.stat().st_size > 1024
+              with path.open("rb") as stream:
+                  assert b"ftyp" in stream.read(64)
+              reader = imageio.get_reader(str(path))
+              try:
+                  assert reader.count_frames() == 120
+                  assert reader.get_data(0).shape == shape
+                  assert int(reader.get_meta_data()["fps"]) == 20
+              finally:
+                  reader.close()
+          print("PASS: 1920x1080 and 1080x1920 MP4s, 20 fps, 120 frames, fail-closed frame ledger.")
+          print("EVIDENCE: illustrative synthetic media only; no physics simulation or robot control.")
+          PY
+
+      - name: Upload both MP4s and the JSON safety manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: fure-gentle-touch-showdown-mp4
+          path: |
+            artifacts/fure_gentle_touch_showdown_16x9.mp4
+            artifacts/fure_gentle_touch_showdown_9x16.mp4
+            artifacts/fure_gentle_touch_showdown.json
+          if-no-files-found: error
+          retention-days: 30
