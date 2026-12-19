@@ -1061,3 +1061,37 @@ The following Duna-specific entries are appended verbatim from the prior Panda e
 - PR #19 remains draft / open / unmerged pending review. Do not merge automatically.
 - Preserve the existing schedule: **2027-01-02** — begin parent/guardian-aware research and funding outreach using reviewed materials. Keep the **2027-01-15** target for the 10-slide pitch deck, 1-page memo, and parent/guardian-led legal / USPTO trademark-readiness review.
 - Next review step: inspect both MP4 aspect ratios and the JSON manifest from artifact 17294592037 before its 2027-01-18 expiry. This branch authorizes no robot operation or actuation.
+
+
+### 2026-12-18 — END-OF-NIGHT PAUSE CHECKPOINT
+
+**Pause timestamp / repository baseline**
+- End-of-night checkpoint recorded for **2026-12-18 (America/Chicago)**. GitHub recorded the PR merge at 2026-12-19 05:54:28 UTC, which is still the evening of 2026-12-18 in the user's Central time zone.
+- **PR #19 is now MERGED**, not open/draft: [PR #19 — Replace concept tokens with static articulated arm visuals](https://github.com/bio-ctrl/fure-robotics/pull/19). Its reviewed feature head was `4790a6804de6c2a1cc5ce7e52274638b7ec18d64`; GitHub reports merge commit `44a300784366feca400b42ff6110a6f016b690a8`.
+- Current `main` head verified as **`44a300784366feca400b42ff6110a6f016b690a8`**. The merged `docs/index.html` and `experiments/render_fast_micro_touch_sim.py` were fetched from `main`; both contain the articulated-arm implementation. The browser HTML retains all four required safety disclosures and the explicit `ACTUATION_AUTHORIZED = FALSE` lock.
+- The final pre-merge implementation-head checks remain the recorded receipts: `python -m compileall -q fure experiments tests` — PASS; `ruff check fure experiments tests` — PASS; scoped pytest — **84 passed**. This was a scoped non-manipulation suite, not an unfiltered full repository run; `test_manipulation_showdown.py`, `test_recovery_loop.py`, and `test_robosuite_adapter.py` were excluded.
+- Final MP4 package: workflow [run 50451084282](https://github.com/bio-ctrl/fure-robotics/actions/runs/50451084282), artifact [17295240518 — fure-fast-micro-touch-mp4](https://github.com/bio-ctrl/fure-robotics/actions/runs/50451084282/artifacts/17295240518). At this checkpoint GitHub reported the artifact present and not expired, with expiry **2027-01-18**. It contains the 16:9 MP4, 9:16 MP4, and JSON manifest.
+- Safety invariants remain locked across the browser concept and MP4 manifest: `concept_visualization=True`, `simulation_only=True`, `offline_analysis_only=True`, `actuation_authorized=False`. The arm/claw artwork is static; it does not demonstrate robot motion, contact, grasping, or validated manipulation performance. Seed 401 and PME v0.4 remain separate historical receipts.
+
+**Parked workstream isolation — rechecked**
+- PR #7 / `fix/ur5e-grasp-alignment`: still open, draft, unmerged; head `bcdcbb5daba3e4483ea5ed0391962662b6c535da`.
+- `feat/lerobot-so101-adapter`: branch still exists; head `61b7a09177d1ebdfc6a76f667ee7cdbc32ea6fe8`.
+- PR #15 / `feat/gentle-touch-showdown-video`: still open, draft, unmerged; head `330464530e2bbc097dc8f7275a2a3d4b4074eb46`.
+- No changes were made to these parked workstreams during this pause-checkpoint operation.
+
+**GitHub Pages verification note**
+- The merged source is present on `main`, and the intended Pages URL is [https://bio-ctrl.github.io/fure-robotics/](https://bio-ctrl.github.io/fure-robotics/).
+- A live-page fetch / deployment confirmation could not be established in this checkpoint. Do **not** record Pages as deployment-verified yet. First item on the next-session queue is to confirm the GitHub Pages deployment and inspect the live page against the merged source.
+
+**Next-session resume queue — when the user says “hey start again”**
+1. Reconfirm PR #19's merged state and current `main` head; verify the GitHub Pages deployment and that [the live sandbox](https://bio-ctrl.github.io/fure-robotics/) displays the articulated two-link arm, wrist housing, and parallel claw on both panels. Do not rely solely on the source file being merged.
+2. Finalize the **10-slide pre-seed pitch deck** and **1-page executive memo**. Complete the parent/guardian-led legal and USPTO trademark-readiness review before **2027-01-15**. Keep legal conclusions with the parent/guardian and qualified counsel; do not imply trademark clearance before a proper search/review.
+3. Prepare the planned **2027-01-02** parent/guardian-reviewed outreach to UT Dallas robotics faculty **Prof. Yu Xiang, Prof. Justin Ruths, and Prof. Yonas Tadesse**, and youth-founder funding contacts **1517 Fund** and **Emergent Ventures**. Include the live GitHub Pages link and the Seed 401 reveal video only after verifying that the live page is deployed and that the video is the correct, accessible historical evidence asset. Clearly label Seed 401 as a single illustrative MuJoCo calibration trial (0.6707 mm vs. 3.1345 mm); do not represent it as an aggregate pass or physical-robot validation.
+4. Frame any proposed Panda / SO-101 lab validation as a request for **supervised, institutionally approved evaluation**, with parent/guardian involvement and qualified lab supervision. No physical robot operation is authorized by this repository checkpoint.
+
+**Pause state**
+- No outreach emails were sent by this checkpoint.
+- No PR merge was performed by this checkpoint; PR #19 had already been merged by GitHub.
+- No changes were made to parked branches or PRs #7 / #15.
+- Repository resume anchor: `main` at `44a300784366feca400b42ff6110a6f016b690a8`.
+- This entry is appended after the prior ledger entries; historical entries above remain unchanged.
